@@ -11,7 +11,11 @@ namespace ImageTranslate
     {
         public string Target { get; set; } = "en";
         public string OcrLanguage { get; set; }          // null means automatic
+        /// <summary>A second language in the images, such as that of the sound effects, or null for none.</summary>
+        public string AlsoLanguage { get; set; }
         public string Service { get; set; } = "MyMemory";
+        /// <summary>The service to use when the first one fails, or null for none.</summary>
+        public string SecondService { get; set; }
         public string ProtectedDeepLKey { get; set; }    // encrypted for this Windows account
         /// <summary>The same for the other services. For MyMemory it is an e-mail address.</summary>
         public Dictionary<string, string> ProtectedKeys { get; set; } = new Dictionary<string, string>();
@@ -26,6 +30,10 @@ namespace ImageTranslate
         public bool FillArt { get; set; } = true;
         /// <summary>Read sound effects with a model in LM Studio on this computer.</summary>
         public bool Effects { get; set; }
+        /// <summary>Let the same model improve the wording of the translation.</summary>
+        public bool Reword { get; set; }
+        /// <summary>Have sound effects painted by the image model in ComfyUI.</summary>
+        public bool Paint { get; set; }
         public string EffectsModel { get; set; }         // null means automatic
         public string EffectsAddress { get; set; } = LocalAi.DefaultAddress;
         /// <summary>Letter the translation in the style of the original text.</summary>

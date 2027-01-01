@@ -8,8 +8,8 @@ MagTrad shows images, mostly comics, with their text translated in place. There 
 
 | Part | Version | Where |
 |---|---|---|
-| Windows app | 4.7.0 | `MagTrad.exe`, source in `source` |
-| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.7.0), source in `source/browser` |
+| Windows app | 4.11.0 | `MagTrad.exe`, source in `source` |
+| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.11.0), source in `source/browser` |
 | Android app | 1.2 (versionCode 3) | `android/MagTrad.apk`, source in `android/source` |
 
 **Most important limit:** nearly everything was tested with drawn sample pages, on Linux and on an Android emulator. On a Windows PC, `--check` passed, and sound effects were tested with drawn pages. No test on a real phone or with real comics has been recorded. See section 7.
@@ -52,6 +52,10 @@ How to use the apps is in `README.txt` (Windows and add-on) and `android/README.
 - Windows 4.5.0: sound effects drawn in the picture are read and translated by a local AI model in LM Studio.
 - Windows 4.6.0: LibreTranslate can be installed on the PC from the app, and is started when it is needed.
 - Windows 4.7.0: translated sound effects are drawn in the style of the original ones.
+- Windows 4.8.0: a second translation service can be chosen, for when the first one fails. Settings links to the page where each service gives out its key.
+- Windows 4.9.0: a second language in the images can be chosen, such as Japanese sound effects in a Chinese comic.
+- Windows 4.10.0: the local AI can improve the wording of translations, looking at the picture.
+- Windows 4.11.0: sound effects can be painted by Ideogram 4.6, through the ComfyUI on the PC.
 
 ## 3. Decisions
 
@@ -62,8 +66,11 @@ How to use the apps is in `README.txt` (Windows and add-on) and `android/README.
 | Websites | Both: an add-on on Windows, a browser inside the app on Android, where Chrome was assumed not to take add-ons |
 | Default service | A free one that needs no key: MyMemory on Windows, on the device on Android |
 | Services | Same names and order in both apps: MyMemory, DeepL, Google Translate, Microsoft Translator, LibreTranslate. Android has "On this device" before them |
+| Second service | Windows and the add-on only. None unless the person chooses one, as it means that text goes to another company. A whole image is done by one service |
+| Second language in images | Windows and the add-on only. None unless the person chooses one. It only adds to the first language and never replaces a good reading, as Windows also "reads" Chinese as Japanese, with mistakes |
 | Sound effects | Windows only, off by default. A model in LM Studio on the same PC reads them, and only an address on that PC is accepted. Windows still reads all other text |
 | Style of sound effects | Measured from the picture, not judged by the AI model. Asked about style, Qwen3-VL 8B gave nearly the same answer for every sample. Redrawing effects with an image model was left out: it needs about 10 GB more of downloads and much graphics memory |
+| Wording by local AI | Windows and the add-on only, off by default. It works on the translation of the service, which is saved too and shown when LM Studio is not there. The model gets one bubble at a time: asked for a whole page, Qwen3-VL 8B gave lines the text of other bubbles |
 | LibreTranslate on the PC | Windows only, and never the default, because of its quality. Installed without Docker, for one Windows account, in one folder with its own Python. Only this PC can reach it |
 | AI translation services | Left out for now. Google Play has separate rules for AI-generated content |
 | Target languages | Only those that the chosen service supports are offered |
@@ -93,11 +100,15 @@ One difference: in round bubbles, Android first keeps Chinese, Japanese and Kore
 | `SettingsDialog.cs`, `Settings.cs`, `WebsitesDialog.cs` | Settings and add-on set-up |
 | `WindowsOcr.cs`, `AreaReader.cs`, `TextTools.cs`, `CommonWords.cs` | Reading text, retry area, telling languages apart |
 | `Translators.cs`, `Languages.cs` | Services, languages and their codes |
+| `SecondService.cs` | Turning to the second service, and leaving the first one alone for a while: 30 minutes after a limit, 5 after three failures in a row. What the second one did is saved under both names, such as "MyMemory en, by LibreTranslate" |
+| `OtherLanguage.cs` | The second language in the images. Reading: adds text that is clearly in its script, which for Japanese beside Chinese means kana. Bubbles that only the second language noticed are read again up close in the first. Translating: what fails or comes back unchanged is sent again as the second language, but not after a limit or when nobody answers |
+| `Rewording.cs` | Improving the wording with `LocalAi.RewordAsync`, and refusing answers that are empty, too long, in the wrong script or without the number. Saved as, for example, "DeepL en, reworded by automatic" |
 | `LocalLibre.cs`, folder `libretranslate` | LibreTranslate on this PC: installing, adding languages, starting and stopping |
 | `Overlay.cs`, `Bubble.cs`, `Lettering.cs`, `Pixels.cs` | Clearing text and drawing the translation |
 | `LetterStyle.cs`, `LetterStyleModel.cs`, `LetterFonts.cs` | Matching the lettering style. The numbers in `LetterStyleModel.cs` come from training on about 6,000 generated samples. The training script is not in this folder |
 | `SoundEffects.cs`, `LocalAi.cs` | Sound effects: joining them with other text, translating them, and talking to LM Studio |
 | `EffectLook.cs` | Measuring how a sound effect was drawn, and drawing the translation that way |
+| `Painter.cs`, `PaintedEffect.cs` | Painting sound effects: running ComfyUI's engine, and cutting out, checking and saving what was painted |
 | `ArtFill.cs`, `GraphicsCard.cs` | Filling in drawings with ONNX Runtime and DirectML |
 | `PageJob.cs`, `Page.cs`, `FolderStore.cs` | Background work and saved results |
 | `BrowserHost.cs`, `BrowserSetup.cs`, `WebImages.cs` | The link with the add-on |
@@ -109,6 +120,15 @@ One difference: in round bubbles, Android first keeps Chinese, Japanese and Kore
 4. Common ones are translated with the list in `SoundEffects.cs`, as the model tends to spell ドドド out as DODODO. The model translates the rest, and the chosen service steps in when it cannot.
 5. Results are saved under a name that includes the model. Without LM Studio a page is saved as one without effects, and they are added later without sending the rest again.
 6. `EffectLook.Take` measures the original when the page is drawn, so nothing about it is saved. It finds the letters by colour, as parts that do not run on past the box, then goes inward from their edge to find up to two outlines, and fits a curve to their top and bottom. `EffectLook.Shape` bends the translation into that. When `Take` or `Shape` gives null, the effect gets heavy slanted letters as before.
+
+### Painted sound effects
+1. `MainForm.PaintEffects` starts when nothing is left to read or translate, and takes the pages on screen first.
+2. `Painter` finds ComfyUI Desktop through `%APPDATA%\Comfy Desktop`, unloads the models that LM Studio loaded for a question, and runs `main.py` on a free port with folders of its own in `%LocalAppData%\ImageTranslate\paint`. A Windows job object ends it together with MagTrad. It also ends after a minute without work, and before LM Studio is asked something, as the models do not fit on the card together.
+3. Ideogram gets the effect with some of the drawing around it, and a caption in the JSON form it was trained on. Up to 4 effects are painted, and then read by its text encoder, which is a vision model too. A wrong one gets one more try.
+4. `PaintedEffect.Cut` keeps only the pixels that changed. It refuses a painting that runs into other text. When letters run past the edge, a larger part is painted.
+5. Results are `.paint` files beside the page's JSON, named after the text, the translation and the place. An empty one means that it did not work out. `Overlay.Render` puts them in place of its own lettering.
+
+Vertical effects are left out, as Ideogram drew 1 of 3 wrong and Qwen Image 2.1 all 3. The licence of Ideogram 4.6 was only looked up in articles, not in its own text: non-commercial, with an exception for companies below US$1 million a year. Read it before MagTrad is shared with this feature.
 
 An answer that starts with an empty `<think>` block keeps the model from thinking aloud, which takes many times longer. LM Studio loads the model at the first question and unloads it after 10 minutes without use. Another port can be set as `EffectsAddress` in `settings.json`.
 
@@ -201,6 +221,10 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 - **Add-on:** tested in Chromium on Linux with a small test site. Not in Edge, on Windows or on real comic sites.
 - **Android:** only an emulator. Not a real phone, a real comic or a real comic site.
 - **Online services:** only pretend servers, except one sentence with MyMemory in check 1. No real key for DeepL, Google, Microsoft or libretranslate.com was tried.
+- **Second service:** tested on January 1, 2027 with MyMemory, whose limit was really used up, and LibreTranslate on the PC behind it. Other pairs only with stand-ins. Not tried in the add-on.
+- **Second language in images:** tested on January 1, 2027 with drawn Chinese pages with Japanese effects. On a plain page all 4 bubbles and 4 effects were read and translated, where Chinese alone gave 2 bubbles and no effects. On a page with warped effects Windows found a part of 1 of 3, and the local AI 2 of 3 and misread the last. Sending a text again as the second language was only tested with stand-ins. Japanese effects in kanji alone cannot be told from Chinese when reading. Not tried on real comics or in the add-on.
+- **Wording by local AI:** tested on January 1, 2027 with drawn pages in Japanese, Chinese and Korean, translated to English by LibreTranslate and reworded by Qwen3-VL 8B. Most lines got better and many wrong ones were corrected, such as "Contact Us" to "Wait a sec!". A few stayed stiff or missed the tone. It took about a quarter of a second a bubble. These pages have no people in them, so how much the picture helps is not known. Not tried with other services, other target languages, real comics or the add-on.
+- **Painted sound effects:** tested on January 1, 2027 with three drawn pages and an RTX 5080. All 11 horizontal effects were painted and spelled right, with the drawing behind them restored. It took 10 to 20 seconds each, and up to 43 for the first two. The letters can be thinner than the original ones. The reading check once took a malformed vertical word for right. In the real window, a folder of two pages, no ComfyUI, too little memory, a wrong spelling and closing while it paints were tried. Not tried: real comics, long strips, other target languages, other graphics cards and other ComfyUI versions than 0.50.0.
 - **LibreTranslate on this PC:** tested on January 1, 2027, in test folders: a cancelled and a complete installation (38 seconds including the first page), adding Korean, starting, stopping and translating to English. Not tried: a target language other than English, the add-on in a browser, and a PC with a slow connection. Chinese was good in 5 of 5 sentences. Japanese and Korean were often wrong: 行くぞ！ became "Contact Us" and 빨리 도망쳐! became "Getting Started!". It could not be compared with MyMemory, whose limit for that day was used up.
 
 ### First checks to do
@@ -225,7 +249,7 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 ### Tests
 `android/source/core` has 10 tests in `CoreTest.kt`.
 
-`tests` has 69 checks of the sound effects, their style and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
+`tests` has 137 checks of the sound effects, their style, painted ones, the second service, the second language, the wording and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
 
 The other 172 checks that the Windows app had at version 4.3.0 **are not in this folder**, so new ones have to be written.
 

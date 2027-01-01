@@ -39,16 +39,19 @@ namespace ImageTranslate
         public async Task<byte[]> TranslateAsync(byte[] image, Settings settings, bool always, CancellationToken cancel)
         {
             string readWith = settings.OcrLanguage ?? "Automatic: " + string.Join(",", _ocr.Languages().Select(l => l.Tag).OrderBy(t => t));
+            string also = OtherLanguage.Of(settings);
+            if (also != null) readWith += " and " + also;
             var effects = LocalAi.For(settings);
+            var reworder = LocalAi.Reworder(settings);
             string plainReadWith = readWith;
             if (effects != null) readWith += ", effects: " + effects.Id;
-            string translatedWith = settings.Service + " " + settings.Target;
+            string translatedWith = Translators.SavedAs(settings, false), secondWith = Translators.Second(settings) == null ? null : Translators.SavedAs(settings, true);
             string file = FileFor(image);
             var saved = Load(file, readWith);
             OcrOutput reading;
             if (saved == null)
             {
-                reading = await _ocr.ReadAsync(image, settings.OcrLanguage, i => { }, cancel).ConfigureAwait(false);
+                reading = await _ocr.ReadAsync(image, settings.OcrLanguage, also, i => { }, cancel).ConfigureAwait(false);
                 if (effects != null) await SoundEffects.AddAsync(reading, effects, cancel).ConfigureAwait(false);
                 if (reading.EffectsProblem != null) readWith = plainReadWith; // looked for again the next time
                 saved = new FolderStore.SavedImage { Format = 1, ReadWith = readWith, Language = reading.Language, Blocks = FolderStore.ToSaved(reading.Blocks), Translations = new Dictionary<string, List<string>>() };
@@ -57,11 +60,24 @@ namespace ImageTranslate
             else reading = new OcrOutput { Language = saved.Language, Blocks = FolderStore.Blocks(saved) };
             if (reading.Blocks.Count == 0 || !always && settings.OcrLanguage == null && !TextTools.HasOwnScript(reading.Language ?? "") && !reading.Blocks.Any(b => b.Effect && b.Text.Any(c => TextTools.IsCjk(c) || TextTools.IsHangul(c)))) return null;
 
-            var translated = FolderStore.Translation(saved, translatedWith);
+            bool bySecond;
+            var translated = FolderStore.Translation(saved, translatedWith, secondWith, out bySecond);
             if (translated == null)
             {
-                translated = await SoundEffects.TranslateAsync(reading.Blocks.Select(b => b.Text).ToList(), reading.Blocks.Select(b => b.Effect).ToList(), reading.Language, TargetLanguage.For(settings.Target), _makeTranslator(settings), effects, null, cancel).ConfigureAwait(false);
-                saved.Translations[translatedWith] = translated;
+                var translator = _makeTranslator(settings);
+                bool draftBySecond = false;
+                var draft = reworder == null ? null : FolderStore.Translation(saved, Rewording.Draft(translatedWith), Rewording.Draft(secondWith), out draftBySecond);
+                translated = draft ?? await SoundEffects.TranslateAsync(reading.Blocks.Select(b => b.Text).ToList(), reading.Blocks.Select(b => b.Effect).ToList(), reading.Language, TargetLanguage.For(settings.Target), translator, effects, null, cancel).ConfigureAwait(false);
+                string savedAs = draftBySecond || SecondService.IsUsed(translator) ? secondWith : translatedWith;
+                saved.Translations[Rewording.Draft(savedAs)] = translated;
+                if (reworder != null)
+                    try
+                    {
+                        if (reading.Image == null) reading.Image = await _ocr.LoadAsync(image, cancel).ConfigureAwait(false);
+                        translated = await Rewording.ApplyAsync(reworder, reading.Image, reading.Blocks, translated, TargetLanguage.For(settings.Target), cancel).ConfigureAwait(false);
+                        saved.Translations[savedAs] = translated;
+                    }
+                    catch (EffectsException) { } // the draft is shown, and this is tried again the next time
                 Save(file, saved);
             }
             if (translated.Zip(reading.Blocks, (t, b) => t.Trim() == b.Text).All(same => same)) return null;

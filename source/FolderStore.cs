@@ -77,6 +77,14 @@ namespace ImageTranslate
             return saved.Translations.TryGetValue(translatedWith, out found) && found != null && found.Count == saved.Blocks.Count ? found : null;
         }
 
+        /// <summary>The same, or else the one by the second service.</summary>
+        public static List<string> Translation(SavedImage saved, string translatedWith, string secondWith, out bool bySecond)
+        {
+            var found = Translation(saved, translatedWith);
+            bySecond = found == null && secondWith != null && (found = Translation(saved, secondWith)) != null;
+            return found;
+        }
+
         public static List<TextBlock> Blocks(SavedImage saved) => saved.Blocks.Select(b =>
         {
             var block = new TextBlock { Text = b.Text, Effect = b.Effect };

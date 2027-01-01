@@ -48,10 +48,14 @@ namespace ImageTranslate
         public static void Merge(OcrOutput reading, IList<TextBlock> effects)
         {
             var blocks = reading.Blocks.ToList();
+            // Effects that were read in the second language. Their places are exact, where the model only comes close.
+            var known = blocks.Where(b => b.Effect).ToList();
             foreach (var effect in effects)
             {
                 var box = Box(effect);
-                var same = blocks.Where(b => !b.Effect && (Share(Box(b), box) > 0.5 || Share(box, Box(b)) > 0.5)).ToList();
+                var twin = known.FirstOrDefault(b => b.Text == effect.Text && Near(Box(b), box));
+                if (twin != null && blocks.Contains(twin)) { known.Remove(twin); continue; }
+                var same = blocks.Where(b => (!b.Effect || reading.Blocks.Contains(b)) && (Share(Box(b), box) > 0.5 || Share(box, Box(b)) > 0.5)).ToList();
                 // A whole sentence was read there, so it is speech that was taken for a sound effect.
                 if (same.Any(b => !IsShort(b.Text))) continue;
                 blocks.RemoveAll(b => same.Contains(b));
@@ -71,8 +75,15 @@ namespace ImageTranslate
             found.Language = LanguageOf(read.Key);
         }
 
+        /// <summary>Whether two boxes are closer together than the size of the larger one.</summary>
+        static bool Near(Rectangle a, Rectangle b)
+        {
+            int size = new[] { a.Width, a.Height, b.Width, b.Height }.Max();
+            return Math.Abs(a.X + a.Width / 2 - b.X - b.Width / 2) < size && Math.Abs(a.Y + a.Height / 2 - b.Y - b.Height / 2) < size;
+        }
+
         /// <summary>The share of the first box that the second one covers.</summary>
-        static double Share(Rectangle of, Rectangle by)
+        public static double Share(Rectangle of, Rectangle by)
         {
             var both = Rectangle.Intersect(of, by);
             return both.Width * (double)both.Height / Math.Max(1, of.Width * (double)of.Height);

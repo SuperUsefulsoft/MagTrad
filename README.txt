@@ -98,9 +98,30 @@ SOUND EFFECTS
 - If one is missed, use "Retry area" on it. English sound effects stay as they are when you translate to
   English. Very distorted ones can still be misread.
 
+PAINTED SOUND EFFECTS
+- Tick "Paint sound effects with Ideogram" in Settings. An image model on your graphics card then removes
+  the original effect, restores the drawing behind it, and paints the translation in the same style. It
+  needs "Read sound effects drawn in the picture" too. Nothing is sent over the internet for this.
+- It needs ComfyUI Desktop, with Ideogram 4.6 and the two files that belong to it (19 GB together), a
+  graphics card with 16 GB, and about 8 GB of free memory. MagTrad runs the engine of ComfyUI
+  by itself. ComfyUI does not have to be open, and nothing in it is changed.
+- It is slow: 10 to 20 seconds an effect. You see the usual lettering first, and the painted one takes its
+  place when it is ready. Reading and translating go first. The result is saved, so each one is painted once.
+- Each painted word is read again. When it is spelled wrong twice, the usual lettering stays. That
+  check can miss a badly drawn letter.
+- Effects from top to bottom, long ones, and languages with other letters than ours keep the usual lettering. So
+  do images in the browser add-on.
+- Ideogram has its own licence for the model. It is reported to be free for personal use, and limited for
+  business use. Read the terms at Ideogram before you use it for work or share the results.
+
 LANGUAGES
 - "Language in images": Automatic tries every language that Windows can read on this computer, and
   keeps the best result. If it picks the wrong one, or is slow, choose the language yourself.
+- "Also in images" is for images in two languages, such as a Chinese comic with Japanese sound effects.
+  Choose Chinese above and Japanese here. Text that is clearly in the second language is then added, and
+  text that could not be translated from the first language is tried again as the second. This works
+  without the local AI too, but only the local AI can read strongly distorted effects.
+  Pages that were read before are read and translated once more after you change this.
 - Windows can read 31: Arabic, Bosnian, Bulgarian, Chinese (Simplified and Traditional), Croatian,
   Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Italian, Japanese, Korean,
   Norwegian, Polish, Portuguese (Brazil and Portugal), Romanian, Russian, Serbian (Cyrillic and
@@ -120,7 +141,8 @@ sent twice. An image that has changed is read again. You can delete the subfolde
 Folders from before the app was called MagTrad keep their subfolder "Image Translate data".
 
 TRANSLATION SERVICE
-Choose one in Settings. Keys are stored encrypted for your Windows account.
+Choose one in Settings. Keys are stored encrypted for your Windows account. The link under the key opens the
+page of the service where you can make one.
 - MyMemory works at once, with no account. It allows about 5,000 characters a day, or about 50,000
   if you fill in an e-mail address, which is then sent to MyMemory with each text.
 - DeepL often gives the most natural translation. It needs an API key from deepl.com.
@@ -133,11 +155,24 @@ Choose one in Settings. Keys are stored encrypted for your Windows account.
   paid key, or fill in the address of another server.
 When a limit is reached, the folder stops there and keeps what is done. Open the folder again later
 to continue, or choose another service.
+- "If it fails, use" in Settings takes a second service, which translates when the first one cannot: its
+  limit is used up, it cannot be reached, or it refuses the key. Then the text goes to that one too. After
+  a limit, the first service is tried again after half an hour, or when you click Save in Settings.
+  The bottom of the window says which one translated the image. Images done by the second one are kept.
+
+BETTER WORDING WITH LOCAL AI
+- Tick "Improve the wording to suit the picture" in Settings. After the translation service, a model in LM
+  Studio on this computer looks at each bubble and its surroundings, and rewrites the translation so that it
+  sounds natural and suits the speaker. It often corrects plain mistakes of the service too.
+- It needs LM Studio with a model that can see images, the same as for sound effects. No image or text goes
+  to anyone else for this. It takes well under a second a bubble on a good graphics card.
+- Without LM Studio you see the translation of the service, and the wording is improved the next time.
+- The model can be wrong too. Switch it off to see the translation of the service again: both are saved.
 
 LIBRETRANSLATE ON THIS PC
 - It is free, has no limit, and no text leaves your computer. Its language files are small, so expect
   good results for Chinese, but many mistakes in Japanese and Korean, above all in short sentences.
-- In Settings, choose LibreTranslate, and "This PC" behind "Runs on". Click Save, and then Install in the
+- In Settings, choose LibreTranslate, and "This PC" behind "LibreTranslate on". Click Save, and then Install in the
   yellow bar. It downloads about 550 MB and uses about 900 MB on the disk. It needs no
   administrator, no account and no Python.
 - It gets the languages you need. When another one is needed, a yellow bar offers to add it.

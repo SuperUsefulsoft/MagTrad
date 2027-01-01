@@ -16,7 +16,7 @@ using System.Web.Script.Serialization;
 namespace ImageTranslate
 {
     /// <summary>Reads sound effects with a model that can see images, run by LM Studio on this computer. Nothing is sent anywhere else.</summary>
-    public sealed class LocalAi : IEffectReader
+    public sealed class LocalAi : IEffectReader, IReworder
     {
         public const string DefaultAddress = "http://127.0.0.1:1234";
         const int LongestSide = 1400, LongestPart = 700, IdleSeconds = 600;
@@ -34,6 +34,9 @@ namespace ImageTranslate
 
         /// <summary>What the person chose in Settings, or null when sound effects are not read.</summary>
         public static IEffectReader For(Settings s) => s.Effects ? new LocalAi(s.EffectsAddress, s.EffectsModel) : null;
+
+        /// <summary>The same, for the wording of translations.</summary>
+        public static IReworder Reworder(Settings s) => s.Reword ? new LocalAi(s.EffectsAddress, s.EffectsModel) : null;
 
         public string Id => _model ?? "automatic";
 
@@ -63,6 +66,40 @@ namespace ImageTranslate
         }
 
         public static void TryAgain() { _quietWhy = null; }
+
+        // ---- Sharing the graphics card with the model that paints ----
+
+        /// <summary>Called before a question, to end another model of this program that is in the way. Null when there is none.</summary>
+        public static volatile Action MakeRoom;
+
+        /// <summary>Does something while no question is asked.</summary>
+        public static async Task<T> AloneAsync<T>(Func<Task<T>> work, CancellationToken cancel)
+        {
+            await Turn.WaitAsync(cancel).ConfigureAwait(false);
+            try { return await work().ConfigureAwait(false); }
+            finally { Turn.Release(); }
+        }
+
+        /// <summary>Has LM Studio free the memory of models that it loaded for a question. One that the person loaded stays.</summary>
+        public static async Task UnloadAsync(string address, CancellationToken cancel)
+        {
+            address = Local(address);
+            try
+            {
+                string answer;
+                using (var response = await Client.GetAsync(address + "/api/v1/models", cancel).ConfigureAwait(false)) answer = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                foreach (var loaded in (Dig(json.DeserializeObject(answer), "models") as object[] ?? new object[0]).SelectMany(m => Dig(m, "loaded_instances") as object[] ?? new object[0]))
+                {
+                    if (Dig(loaded, "remaining_ttl_seconds") == null) continue;
+                    using (var body = new StringContent(json.Serialize(new { instance_id = Dig(loaded, "id") }), Encoding.UTF8, "application/json"))
+                    using (await Client.PostAsync(address + "/api/v1/models/unload", body, cancel).ConfigureAwait(false)) { }
+                }
+            }
+            catch (HttpRequestException) { } // not running, so nothing is loaded
+            catch (Exception e) when (e is ArgumentException || e is InvalidOperationException) { }
+            catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { }
+        }
 
         // ---- Models ----
 
@@ -153,6 +190,37 @@ namespace ImageTranslate
             return list.Select(t => Regex.Replace(t as string ?? "", @"\s*[\(（].*$", "").Trim()).ToList();
         }
 
+        // ---- Rewording ----
+
+        /// <summary>One line at a time. Asked for a whole page at once, the model sometimes gives a line the text of another one.</summary>
+        public async Task<List<string>> RewordAsync(byte[] image, IList<TextBlock> blocks, IList<string> drafts, TargetLanguage target, CancellationToken cancel)
+        {
+            var result = new List<string>();
+            var json = new JavaScriptSerializer();
+            using (var stream = new MemoryStream(image))
+            using (var page = Image.FromStream(stream))
+                for (int i = 0; i < blocks.Count; i++)
+                {
+                    // With enough around it to see who speaks, and how.
+                    var box = SoundEffects.Box(blocks[i]);
+                    int around = Math.Max(Math.Min(page.Width, page.Height) / 8, Math.Min(box.Width, box.Height));
+                    box.Inflate(around, around);
+                    // A long strip has more text than belongs to one scene.
+                    string others = json.Serialize(Enumerable.Range(0, blocks.Count).Where(n => n != i).OrderBy(n => Math.Abs(blocks[n].Top - blocks[i].Top)).Take(8).OrderBy(n => n).Select(n => blocks[n].Text));
+                    string question = RewordQuestion.Replace("LANGUAGE", target.Name) + "Other lines on the page, only to understand the scene: " + others
+                        + "\nThe line: " + json.Serialize(blocks[i].Text) + "\nDraft: " + json.Serialize(drafts[i]) + "\nAt most " + Rewording.Longest(drafts[i], blocks[i].Text) + " characters.";
+                    string answer = await AskAsync(Part(page, Rectangle.Intersect(box, new Rectangle(0, 0, page.Width, page.Height)), LongestPart), question, 60 + Rewording.Longest(drafts[i], blocks[i].Text), cancel).ConfigureAwait(false);
+                    result.Add(Objects(answer).Select(o => Dig(o, "text") as string).FirstOrDefault(t => t != null));
+                }
+            return result;
+        }
+
+        const string RewordQuestion = "The picture is a part of a comic page. Below is one line of its text, with a machine translation into LANGUAGE as a draft. "
+            + "Write that line as a professionally translated comic in LANGUAGE would print it: natural, and in the tone of whoever speaks and of the scene. "
+            + "The draft can be completely wrong, so go by the original. A computer read the original, so a character can be wrong: the picture shows the right ones. "
+            + "Translate only this line. Add nothing that it does not say, and keep names and numbers. When the draft is right and sounds natural, keep it. "
+            + "Answer with only this JSON: {\"text\":\"\"}\n";
+
         // ---- Pictures ----
 
         /// <summary>Long strips are looked at in parts that overlap, as the letters would be too small otherwise.</summary>
@@ -227,7 +295,7 @@ namespace ImageTranslate
             };
             object json;
             await Turn.WaitAsync(cancel).ConfigureAwait(false);
-            try { json = await SendAsync(request, cancel).ConfigureAwait(false); }
+            try { MakeRoom?.Invoke(); json = await SendAsync(request, cancel).ConfigureAwait(false); }
             finally { Turn.Release(); }
             var choices = Dig(json, "choices") as object[];
             string answer = choices?.Length > 0 ? Dig(choices[0], "message", "content") as string : null;

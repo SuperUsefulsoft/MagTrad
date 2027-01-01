@@ -20,14 +20,15 @@ namespace ImageTranslate
         static readonly object Drawing = new object();
 
         /// <param name="fill">Fills in the drawing behind text that is not in a bubble. Without it, such text gets a plain patch.</param>
+        /// <param name="painted">Sound effects that were painted by a model, by the number of their text. They take the place of lettering.</param>
         /// <param name="match">Use fonts in the style of the original lettering.</param>
-        public static Bitmap Render(byte[] image, IList<TextBlock> blocks, IList<string> translations, bool capitals = false, string target = "en", bool match = false, IArtFill fill = null)
+        public static Bitmap Render(byte[] image, IList<TextBlock> blocks, IList<string> translations, bool capitals = false, string target = "en", bool match = false, IArtFill fill = null, IDictionary<int, PaintedEffect> painted = null)
         {
             // Images side by side are drawn at the same time, but a font may only be used by one thread at once.
-            lock (Drawing) { Target = target; return Draw(image, blocks, translations, capitals, match, fill); }
+            lock (Drawing) { Target = target; return Draw(image, blocks, translations, capitals, match, fill, painted ?? new Dictionary<int, PaintedEffect>()); }
         }
 
-        static Bitmap Draw(byte[] image, IList<TextBlock> blocks, IList<string> translations, bool capitals, bool match, IArtFill fill)
+        static Bitmap Draw(byte[] image, IList<TextBlock> blocks, IList<string> translations, bool capitals, bool match, IArtFill fill, IDictionary<int, PaintedEffect> painted)
         {
             Bitmap result;
             using (var stream = new MemoryStream(image))
@@ -46,7 +47,7 @@ namespace ImageTranslate
             }).ToArray();
             var pixels = new Pixels(result);
             // Numbers and text that is already in the target language stay as they are.
-            Func<int, bool> kept = i => translations[i].Trim().Length == 0 || translations[i].Trim() == blocks[i].Text || boxes[i].Width < 2 || boxes[i].Height < 2;
+            Func<int, bool> kept = i => painted.ContainsKey(i) || translations[i].Trim().Length == 0 || translations[i].Trim() == blocks[i].Text || boxes[i].Width < 2 || boxes[i].Height < 2;
             var bubbles = new Bubble[blocks.Count];
             var styles = new LetterStyle[blocks.Count]; var inks = new Color[blocks.Count];
             Parallel.For(0, blocks.Count, i =>
@@ -94,6 +95,7 @@ namespace ImageTranslate
             {
                 g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                foreach (var effect in painted.Values) g.DrawImage(effect.Picture, effect.Place);
                 var letterings = new List<Action>(); // last, so that no background covers them
                 for (int i = 0; i < blocks.Count; i++)
                 {
@@ -200,6 +202,12 @@ namespace ImageTranslate
             format.Alignment = format.LineAlignment = StringAlignment.Center;
             if (TargetLanguage.RightToLeft(Target)) format.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
             return format;
+        }
+
+        /// <summary>A translation with the letters that are drawn for it.</summary>
+        public static string AsDrawn(string text, bool capitals, string target)
+        {
+            lock (Drawing) { Target = target; return capitals ? Capitals(text.Trim()) : text.Trim(); }
         }
 
         static string Capitals(string text)

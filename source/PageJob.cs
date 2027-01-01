@@ -19,6 +19,12 @@ namespace ImageTranslate
         public bool Background;
         /// <summary>True when everything was saved earlier. Known once Image is there.</summary>
         public bool WasSaved { get; private set; }
+        /// <summary>The translation, or a part of it, came from the second service. Known once Translation is there.</summary>
+        public bool BySecond { get; private set; }
+        /// <summary>Why the first service was not used this time, or null.</summary>
+        public string ServiceProblem { get; private set; }
+        /// <summary>Why the local model did not improve the wording, or null.</summary>
+        public string RewordProblem { get; private set; }
         /// <summary>Why the result could not be saved, or null.</summary>
         public string SaveError { get; private set; }
         /// <summary>The picture, available before its text has been read.</summary>
@@ -28,13 +34,17 @@ namespace ImageTranslate
 
         /// <param name="effects">Reads sound effects, or null to leave them out.</param>
         /// <param name="plainReadWith">What a reading without sound effects is saved under. It is used where the one with them is not there yet.</param>
+        /// <param name="secondWith">What a translation by the second service is saved under, or null without one.</param>
+        /// <param name="also">A second language that can be in the image, or null.</param>
+        /// <param name="reworder">Improves the wording, or null. The translation itself is then saved under the name without it.</param>
         /// <param name="pause">Time to wait before anything is sent, so that images only passed by are not translated.</param>
-        public PageJob(string key, string path, string language, string readWith, TargetLanguage target, string translatedWith, IOcr ocr, ITranslator translator, TimeSpan pause, IEffectReader effects = null, string plainReadWith = null)
+        public PageJob(string key, string path, string language, string readWith, TargetLanguage target, string translatedWith, IOcr ocr, ITranslator translator, TimeSpan pause, IEffectReader effects = null, string plainReadWith = null, string secondWith = null, string also = null, IReworder reworder = null)
         {
             Key = key; Path = path;
             var cancel = _cancel.Token;
             var clock = Stopwatch.StartNew();
-            List<string> savedTranslation = null;
+            List<string> savedTranslation = null, savedDraft = null;
+            string draftWith = Rewording.Draft(translatedWith), secondDraftWith = Rewording.Draft(secondWith);
             Dictionary<string, string> known = null;
             string saveAs = readWith;
             Reading = Task.Run(async () =>
@@ -45,7 +55,10 @@ namespace ImageTranslate
                     var saved = FolderStore.Load(path, readWith);
                     if (saved != null)
                     {
-                        savedTranslation = FolderStore.Translation(saved, translatedWith);
+                        bool second;
+                        savedTranslation = FolderStore.Translation(saved, translatedWith, secondWith, out second);
+                        if (savedTranslation == null && reworder != null) savedDraft = FolderStore.Translation(saved, draftWith, secondDraftWith, out second);
+                        BySecond = second;
                         WasSaved = savedTranslation != null;
                         var picture = await ocr.LoadAsync(bytes, cancel).ConfigureAwait(false);
                         _image.TrySetResult(picture);
@@ -56,13 +69,15 @@ namespace ImageTranslate
                     if (plain != null)
                     {
                         // Only the sound effects are still missing. The rest need not be read or sent again.
-                        var translated = FolderStore.Translation(plain, translatedWith);
+                        bool second;
+                        var translated = FolderStore.Translation(plain, draftWith, secondDraftWith, out second);
+                        BySecond = second;
                         if (translated != null) known = plain.Blocks.Zip(translated, (b, t) => new { b.Text, Translation = t }).GroupBy(b => b.Text).ToDictionary(g => g.Key, g => g.First().Translation);
                         var picture = await ocr.LoadAsync(bytes, cancel).ConfigureAwait(false);
                         _image.TrySetResult(picture);
                         reading = new OcrOutput { Image = picture, Language = plain.Language, Blocks = FolderStore.Blocks(plain) };
                     }
-                    else reading = await ocr.ReadAsync(bytes, language, image => _image.TrySetResult(image), cancel).ConfigureAwait(false);
+                    else reading = await ocr.ReadAsync(bytes, language, also, image => _image.TrySetResult(image), cancel).ConfigureAwait(false);
                     if (effects != null) await SoundEffects.AddAsync(reading, effects, cancel).ConfigureAwait(false);
                     // Without the sound effects it is saved as such, so that they are added later.
                     if (reading.EffectsProblem != null) saveAs = plainReadWith;
@@ -79,8 +94,16 @@ namespace ImageTranslate
                 if (savedTranslation != null) return savedTranslation;
                 var left = pause - clock.Elapsed;
                 if (left > TimeSpan.Zero) await Task.Delay(left, cancel).ConfigureAwait(false);
-                var translated = await SoundEffects.TranslateAsync(reading.Blocks.Select(b => b.Text).ToList(), reading.Blocks.Select(b => b.Effect).ToList(), reading.Language, target, translator, effects, known, cancel).ConfigureAwait(false);
-                SaveError = FolderStore.Save(path, saveAs, reading, translatedWith, translated);
+                var translated = savedDraft ?? await SoundEffects.TranslateAsync(reading.Blocks.Select(b => b.Text).ToList(), reading.Blocks.Select(b => b.Effect).ToList(), reading.Language, target, translator, effects, known, cancel).ConfigureAwait(false);
+                if (SecondService.IsUsed(translator)) { BySecond = true; ServiceProblem = SecondService.ProblemOf(translator); }
+                if (savedDraft == null) SaveError = FolderStore.Save(path, saveAs, reading, BySecond ? secondDraftWith : draftWith, translated);
+                if (reworder == null) return translated;
+                try
+                {
+                    translated = await Rewording.ApplyAsync(reworder, reading.Image, reading.Blocks, translated, target, cancel).ConfigureAwait(false);
+                    SaveError = FolderStore.Save(path, saveAs, reading, BySecond ? secondWith : translatedWith, translated);
+                }
+                catch (EffectsException e) { RewordProblem = e.Message; } // done the next time the image is opened
                 return translated;
             });
             // Failures of a page nobody waits for any more need no attention.

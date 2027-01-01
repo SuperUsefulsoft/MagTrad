@@ -30,9 +30,10 @@ namespace ImageTranslate
 
         /// <param name="languages">The languages to try.</param>
         /// <param name="expected">The language of the rest of the image, or null.</param>
+        /// <param name="also">A second language that the image has, or null. A small area can well be in that one.</param>
         /// <param name="recognize">Reads the lines in a picture, for one language.</param>
         /// <returns>The text with its place in the whole image. Without any blocks when nothing could be read.</returns>
-        public static async Task<OcrOutput> ReadAsync(byte[] image, Rectangle area, IList<string> languages, string expected, int largest, Func<Bitmap, string, Task<List<TextLine>>> recognize)
+        public static async Task<OcrOutput> ReadAsync(byte[] image, Rectangle area, IList<string> languages, string expected, int largest, Func<Bitmap, string, Task<List<TextLine>>> recognize, string also = null)
         {
             var output = new OcrOutput { Image = image };
             var versions = new List<Version>();
@@ -57,7 +58,7 @@ namespace ImageTranslate
                         blocks.RemoveAll(b => !b.Text.Any(char.IsLetterOrDigit));
                         if (blocks.Count > 0) readings.Add(new Reading { Language = language, Text = string.Join("\n", blocks.Select(b => b.Text)), Blocks = blocks, Trust = version.Trust });
                     }
-                var best = Best(readings, expected);
+                var best = Best(readings, expected, also);
                 if (best == null) return output;
                 output.Language = best.Language;
                 foreach (var line in best.Blocks.SelectMany(b => b.Lines))
@@ -73,7 +74,7 @@ namespace ImageTranslate
 
         // ---- Choosing ----
 
-        static Reading Best(List<Reading> readings, string expected)
+        static Reading Best(List<Reading> readings, string expected, string also)
         {
             // For each language, the reading that has much text and that the others confirm.
             var perLanguage = readings.GroupBy(r => r.Language).Select(all => all.OrderByDescending(r =>
@@ -83,6 +84,8 @@ namespace ImageTranslate
                 return Math.Max(0.5, TextTools.NativeLetters(r.Text, r.Language)) * (0.3 + agree) * r.Trust;
             }).First()).ToList();
             if (perLanguage.Count == 0) return null;
+            var clear = also == null ? null : perLanguage.FirstOrDefault(r => SourceLanguage.Same(r.Language, also) && OtherLanguage.IsClearly(r.Text, also, expected ?? perLanguage.FirstOrDefault(o => o != r)?.Language));
+            if (clear != null) return clear;
             // A page is mostly in one language, and a few letters are not enough to tell.
             var same = perLanguage.FirstOrDefault(r => r.Language == expected);
             if (same != null && TextTools.HasOwnScript(expected) && TextTools.NativeLetters(same.Text, expected) >= same.Text.Count(char.IsLetter) * 0.5) return same;

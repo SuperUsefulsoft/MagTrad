@@ -15,7 +15,9 @@ namespace ImageTranslate
     {
         /// <summary>The Id is what is saved, and the Name is what is shown.</summary>
         public readonly string Id, Name, About;
-        public Service(string id, string name, string about) { Id = id; Name = name; About = about; }
+        /// <summary>The page where a key is made, or null when none is needed.</summary>
+        public readonly string KeyPage;
+        public Service(string id, string name, string about, string keyPage = null) { Id = id; Name = name; About = about; KeyPage = keyPage; }
         public override string ToString() => Name;
     }
 
@@ -24,10 +26,10 @@ namespace ImageTranslate
         public static readonly Service[] All =
         {
             new Service("MyMemory", "MyMemory", "Free and needs no account: about 5,000 characters a day. With an e-mail address, which is sent to MyMemory with each text, it is about 50,000 a day."),
-            new Service("DeepL", "DeepL", "Often the most natural translation. Needs your own API key from deepl.com."),
-            new Service("Google", "Google Translate", "Needs your own API key from Google Cloud, with the Cloud Translation API and billing switched on. The first 500,000 characters a month are free, and more costs money."),
-            new Service("Microsoft", "Microsoft Translator", "Needs your own key for a Translator resource in Microsoft Azure. The free plan (F0) has 2 million characters a month. Leave the region empty if the resource is global."),
-            new Service("LibreTranslate", "LibreTranslate", "Open source. MagTrad can install it on this PC: free, without limits and without sending text anywhere. Or use libretranslate.com with a paid key."),
+            new Service("DeepL", "DeepL", "Often the most natural translation. Needs your own API key from deepl.com.", "https://www.deepl.com/your-account/keys"),
+            new Service("Google", "Google Translate", "Needs your own API key from Google Cloud, with the Cloud Translation API and billing switched on. The first 500,000 characters a month are free, and more costs money. On the page that opens, enable the API, and then make a key under Credentials.", "https://console.cloud.google.com/apis/library/translate.googleapis.com"),
+            new Service("Microsoft", "Microsoft Translator", "Needs your own key for a Translator resource in Microsoft Azure. The free plan (F0) has 2 million characters a month. Leave the region empty if the resource is global.", "https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation"),
+            new Service("LibreTranslate", "LibreTranslate", "Open source. MagTrad can install it on this PC: free, without limits and without sending text anywhere. Or use libretranslate.com with a paid key.", "https://portal.libretranslate.com"),
         };
         public static Service For(string id) => All.FirstOrDefault(s => s.Id == id) ?? All[0];
     }
@@ -39,7 +41,9 @@ namespace ImageTranslate
         public readonly bool LimitReached;
         /// <summary>What LibreTranslate on this computer still needs, in its own language codes, or null.</summary>
         public readonly List<string> Missing;
-        public TranslationException(string message, bool limitReached = false, List<string> missing = null) : base(message) { LimitReached = limitReached; Missing = missing; }
+        /// <summary>The service did not answer at all.</summary>
+        public readonly bool Unreachable;
+        public TranslationException(string message, bool limitReached = false, List<string> missing = null, bool unreachable = false) : base(message) { LimitReached = limitReached; Missing = missing; Unreachable = unreachable; }
     }
 
     public interface ITranslator
@@ -49,16 +53,36 @@ namespace ImageTranslate
 
     public static class Translators
     {
-        /// <summary>The service chosen in Settings.</summary>
+        /// <summary>The service that helps out, or null when there is none.</summary>
+        public static Service Second(Settings s) => Services.All.FirstOrDefault(x => x.Id == s.SecondService && x.Id != Services.For(s.Service).Id);
+
+        /// <summary>What a translation is saved under. One by the second service is only used again with the same two services.</summary>
+        public static string SavedAs(Settings s, bool bySecond) => s.Reword ? Rewording.SavedAs(DraftSavedAs(s, bySecond), LocalAi.Reworder(s).Id) : DraftSavedAs(s, bySecond);
+
+        static string DraftSavedAs(Settings s, bool bySecond) => s.Service + " " + s.Target + (bySecond ? ", by " + Second(s)?.Id : "");
+
+        /// <summary>The service chosen in Settings, with the second service and the second language behind it.</summary>
         public static ITranslator For(Settings s)
         {
-            switch (s.Service)
+            string also = OtherLanguage.Of(s);
+            return also == null ? From(s, s.OcrLanguage) : new OtherLanguage(From(s, s.OcrLanguage), From(s, also), s.OcrLanguage, also);
+        }
+
+        static ITranslator From(Settings s, string from)
+        {
+            var first = One(s, s.Service, from); var second = Second(s);
+            return second == null ? first : new SecondService(first, One(s, second.Id, from), string.Join("|", s.Service, s.GetKey(s.Service), s.MicrosoftRegion, s.LibreAddress, s.Target));
+        }
+
+        static ITranslator One(Settings s, string service, string from)
+        {
+            switch (service)
             {
-                case "DeepL": return new DeepLTranslator(s.GetKey("DeepL")) { From = s.OcrLanguage };
-                case "Google": return new GoogleTranslator(s.GetKey("Google")) { From = s.OcrLanguage };
-                case "Microsoft": return new MicrosoftTranslator(s.GetKey("Microsoft"), s.MicrosoftRegion) { From = s.OcrLanguage };
-                case "LibreTranslate": return new LibreTranslator(s.LibreAddress, s.GetKey("LibreTranslate")) { From = s.OcrLanguage };
-                default: return new MyMemoryTranslator(s.GetKey("MyMemory")) { From = s.OcrLanguage };
+                case "DeepL": return new DeepLTranslator(s.GetKey("DeepL")) { From = from };
+                case "Google": return new GoogleTranslator(s.GetKey("Google")) { From = from };
+                case "Microsoft": return new MicrosoftTranslator(s.GetKey("Microsoft"), s.MicrosoftRegion) { From = from };
+                case "LibreTranslate": return new LibreTranslator(s.LibreAddress, s.GetKey("LibreTranslate")) { From = from };
+                default: return new MyMemoryTranslator(s.GetKey("MyMemory")) { From = from };
             }
         }
     }
@@ -155,8 +179,8 @@ namespace ImageTranslate
                 response = await Client.SendAsync(request, cancel).ConfigureAwait(false);
                 body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             }
-            catch (HttpRequestException e) { throw new TranslationException("Could not reach " + service + ": " + (e.InnerException ?? e).Message); }
-            catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new TranslationException(service + " did not answer in time."); }
+            catch (HttpRequestException e) { throw new TranslationException("Could not reach " + service + ": " + (e.InnerException ?? e).Message, unreachable: true); }
+            catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new TranslationException(service + " did not answer in time.", unreachable: true); }
             object json = null;
             try { json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(body); }
             catch (ArgumentException) { }

@@ -16,6 +16,11 @@ namespace ImageTranslate
         public bool Ready;
         public string Status = "", Error;
         public bool Busy, Failed;
+        /// <summary>The translation, or a part of it, came from the second service, and why, when that is known.</summary>
+        public bool BySecond;
+        public string ServiceProblem;
+        /// <summary>Why the local model did not improve the wording, or null.</summary>
+        public string RewordProblem;
 
         public Page(string path) { Path = path; }
 

@@ -24,7 +24,7 @@ namespace ImageTranslate
         static readonly SemaphoreSlim Turn = new SemaphoreSlim(1);
         static Process _server;
 
-        public static bool Chosen(Settings s) => s.Service == "LibreTranslate" && s.LibreAddress == Address;
+        public static bool Chosen(Settings s) => (s.Service == "LibreTranslate" || s.SecondService == "LibreTranslate") && s.LibreAddress == Address;
         public static bool Installed => File.Exists(Python) && Pairs().Count > 0;
         public static bool Installing { get; private set; }
 

@@ -280,6 +280,12 @@ namespace ImageTranslate
             }
             else missing = new[] { Tuple.Create("ja", "Japanese"), Tuple.Create("zh", "Chinese"), Tuple.Create("ko", "Korean") }
                 .Where(l => !_languages.Any(t => t.Tag.StartsWith(l.Item1, StringComparison.OrdinalIgnoreCase))).Select(l => l.Item2).ToArray();
+            string also = OtherLanguage.Of(_settings);
+            if (missing.Length == 0 && also != null && SourceLanguage.Choose(_languages.Select(l => l.Tag), also).Count == 0)
+            {
+                missing = new[] { SourceLanguage.NameOf(also) ?? also };
+                tags = SourceLanguage.All.FirstOrDefault(l => SourceLanguage.Same(l.InstallTag, also))?.InstallTag ?? "";
+            }
             if (missing.Length == 0) return;
             ShowBanner("Windows cannot read " + string.Join(" or ", missing) + " yet.", "Install", () =>
             {
@@ -298,6 +304,8 @@ namespace ImageTranslate
             if (LocalLibre.Installing) { ShowBanner("LibreTranslate is being installed in the other window.", null, null); return true; }
             string to = TargetLanguage.For(_settings.Target).CodeFor("LibreTranslate") ?? "en", chosen = _settings.OcrLanguage;
             var from = chosen != null ? new[] { TargetLanguage.Find(chosen)?.CodeFor("LibreTranslate") } : LocalLibre.Installed ? new string[0] : LocalLibre.Usual;
+            string also = OtherLanguage.Of(_settings);
+            if (also != null) from = from.Concat(new[] { TargetLanguage.Find(also)?.CodeFor("LibreTranslate") }).Where(l => l != to).ToArray();
             var missing = LocalLibre.Missing(from.Concat((found ?? new List<string>()).Where(l => l != to)), to);
             if (missing.Count == 0 && LocalLibre.Installed) return false;
             string what = LocalLibre.Installed ? "LibreTranslate on this PC does not have " + LocalLibre.Names(missing) + " yet." : "LibreTranslate is not on this PC yet.";
@@ -324,8 +332,9 @@ namespace ImageTranslate
         {
             _settings.Save();
             if (GraphicsCard.Problem != null) { GraphicsCard.TryAgain(); _toldAboutCard = false; }
-            LocalAi.TryAgain(); _toldAboutEffects = false;
-            _jobs.RemoveAll(j => j.Reading.Status == TaskStatus.RanToCompletion && j.Reading.Result.EffectsProblem != null);
+            LocalAi.TryAgain(); _toldAboutEffects = false; _cannotPaint = false;
+            SecondService.TryAgain();
+            _jobs.RemoveAll(j => j.Reading.Status == TaskStatus.RanToCompletion && (j.Reading.Result.EffectsProblem != null || j.RewordProblem != null));
             ApplySettings();
             UpdateMode();
             _banner.Visible = false;
@@ -404,6 +413,8 @@ namespace ImageTranslate
             };
             FormClosed += (s, e) =>
             {
+                _closing.Cancel();
+                Painter.Stop();
                 LocalLibre.Stop();
                 Application.RemoveMessageFilter(this);
                 _idle.Stop();
@@ -647,7 +658,7 @@ namespace ImageTranslate
             if (_folder == null) return;
             string path = _viewArea.Visible ? CurrentPath : null;
             bool full = _full;
-            if (path != null) foreach (var page in _pages) FolderStore.Forget(page.Path);
+            if (path != null) foreach (var page in _pages) { FolderStore.Forget(page.Path); PaintedEffect.Forget(page.Path); }
             if (path != null && File.Exists(path)) { OpenPath(path); if (full) ToggleFullScreen(); }
             else LoadFolder(_folder, _mayWork, _grid.Selected != null && File.Exists(_grid.Selected) ? _grid.Selected : null);
         }
@@ -696,20 +707,28 @@ namespace ImageTranslate
         // ---- Reading and translating ----
 
         // What a saved result depends on. A language installed later can change what Automatic finds.
-        string PlainReadWith => _settings.OcrLanguage ?? "Automatic: " + _installed;
+        string PlainReadWith => (_settings.OcrLanguage ?? "Automatic: " + _installed) + (OtherLanguage.Of(_settings) == null ? "" : " and " + OtherLanguage.Of(_settings));
         string ReadWith => PlainReadWith + (_settings.Effects ? ", effects: " + LocalAi.For(_settings).Id : "");
         /// <summary>What a page is saved under. Where sound effects could not be read, they are still to be added.</summary>
         string SavedAs(Page page) => page.Reading?.EffectsProblem != null ? PlainReadWith : ReadWith;
-        string TranslatedWith => _settings.Service + " " + _settings.Target;
+        /// <summary>What a translation is saved under. Where the wording is still to be improved, that is the name of the draft.</summary>
+        static string SavedAs(Page page, string translatedWith, string secondWith)
+        {
+            string name = page.BySecond ? secondWith : translatedWith;
+            return page.RewordProblem == null ? name : Rewording.Draft(name);
+        }
+        string TranslatedWith => Translators.SavedAs(_settings, false);
+        /// <summary>The same for what the second service did, or null without one.</summary>
+        string SecondWith => Translators.Second(_settings) == null ? null : Translators.SavedAs(_settings, true);
 
         PageJob JobFor(string path, TimeSpan pause)
         {
             long changed = File.GetLastWriteTimeUtc(path).Ticks;
-            string key = string.Join("|", path, changed, ReadWith, TranslatedWith);
+            string key = string.Join("|", path, changed, ReadWith, TranslatedWith, SecondWith);
             var job = _jobs.FirstOrDefault(j => j.Key == key);
             if (job != null && !job.Failed) return job;
             _jobs.Remove(job);
-            job = new PageJob(key, path, _settings.OcrLanguage, ReadWith, TargetLanguage.For(_settings.Target), TranslatedWith, _ocr, _makeTranslator(_settings), pause, LocalAi.For(_settings), PlainReadWith);
+            job = new PageJob(key, path, _settings.OcrLanguage, ReadWith, TargetLanguage.For(_settings.Target), TranslatedWith, _ocr, _makeTranslator(_settings), pause, LocalAi.For(_settings), PlainReadWith, SecondWith, OtherLanguage.Of(_settings), LocalAi.Reworder(_settings));
             _jobs.Add(job);
             return job;
         }
@@ -786,6 +805,8 @@ namespace ImageTranslate
                 if (!job.Done && !job.WasSaved) SetStatus(page, "Translating to " + TargetLanguage.For(_settings.Target).Name + "...", true);
                 var translated = await job.Translation;
                 if (cancel.IsCancellationRequested) return;
+                page.BySecond = job.BySecond; page.ServiceProblem = job.ServiceProblem; page.RewordProblem = job.RewordProblem;
+                if (job.RewordProblem != null) TellAboutEffects(job.RewordProblem, NotReworded);
                 await DrawTranslationAsync(page, translated, cancel);
             }
             catch (OperationCanceledException) { }
@@ -805,6 +826,15 @@ namespace ImageTranslate
         /// <summary>Reads, translates and saves every image of the folder, one at a time, from the one on screen onward.</summary>
         async void WorkThroughFolder()
         {
+            _looked.Clear();
+            _translating++;
+            try { await TranslateFolderAsync(); }
+            finally { _translating--; }
+            PaintEffects();
+        }
+
+        async Task TranslateFolderAsync()
+        {
             _folderWork.Cancel();
             _folderWork = new CancellationTokenSource();
             var cancel = _folderWork.Token;
@@ -814,10 +844,10 @@ namespace ImageTranslate
             if (_files.Count == 0) return;
 
             var files = _files;
-            string readWith = ReadWith, translatedWith = TranslatedWith;
+            string readWith = ReadWith, translatedWith = TranslatedWith, secondWith = SecondWith;
             SetProgress("Looking for saved translations...", 0);
             var done = await Task.Run(() => new HashSet<string>(files.Where(f => !cancel.IsCancellationRequested
-                && FolderStore.Translation(FolderStore.Load(f, readWith), translatedWith) != null)));
+                && FolderStore.Translation(FolderStore.Load(f, readWith), translatedWith, secondWith, out _) != null)));
             if (cancel.IsCancellationRequested) return;
             _grid.Ready = done;
             _grid.Invalidate();
@@ -873,13 +903,111 @@ namespace ImageTranslate
             }
         }
 
+        // ---- Painting sound effects ----
+
+        int _translating; bool _painting, _cannotPaint;
+        readonly HashSet<string> _looked = new HashSet<string>(); // images of this folder that have nothing left to paint
+
+        bool CanPaint => _settings.Paint && _settings.Effects;
+
+        static Size SizeOf(byte[] image)
+        {
+            using (var stream = new MemoryStream(image))
+            using (var picture = Image.FromStream(stream, false, false)) return picture.Size;
+        }
+
+        /// <summary>A page whose sound effects can be painted.</summary>
+        sealed class ToPaint { public string Path; public byte[] Image; public List<TextBlock> Blocks; public List<string> Texts; public List<int> Left; }
+
+        /// <summary>Paints the sound effects of the images on screen, and then those of the folder. Each page shows drawn letters until then.</summary>
+        async void PaintEffects()
+        {
+            if (_painting || !CanPaint || _cannotPaint) return;
+            _painting = true;
+            var cancel = _closing.Token;
+            try
+            {
+                var painter = new Painter(_settings);
+                bool any = false;
+                while (CanPaint && !cancel.IsCancellationRequested)
+                {
+                    // Reading goes first. Changing between the two models takes many seconds.
+                    if (_translating > 0 || _jobs.Any(j => !j.Done) || _pages.Any(p => p.Busy)) { await Task.Delay(300, cancel); continue; }
+                    var page = await NextToPaintAsync();
+                    if (page == null) break;
+                    any = true;
+                    string name = Path.GetFileName(page.Path);
+                    // A few at a time. Somebody who goes on reading does not have to wait for the rest of this page.
+                    var some = page.Left.Take(Painter.AtOnce).ToList();
+                    SetProgress("Painting " + string.Join(", ", some.Select(i => page.Texts[i])) + " in " + name + "...", 0);
+                    var painted = await Task.Run(async () =>
+                    {
+                        using (var stream = new MemoryStream(page.Image))
+                        using (var whole = Image.FromStream(stream)) return await painter.PaintAsync(whole, page.Blocks, page.Texts, some, cancel);
+                    });
+                    string error = null;
+                    for (int n = 0; n < some.Count; n++)
+                        using (painted[n]) error = PaintedEffect.Save(page.Path, page.Blocks[some[n]], page.Texts[some[n]], painted[n]) ?? error;
+                    if (error != null) throw new EffectsException("Results cannot be saved here. " + error);
+                    var shown = _pages.FirstOrDefault(p => p.Path == page.Path && p.Translation != null && !p.Busy && p.Translated != null);
+                    try { if (shown != null) await DrawTranslationAsync(shown, shown.Translated, _showing.Token); }
+                    catch (OperationCanceledException) { } // another page is on screen now
+                }
+                if (any && !IsDisposed) SetProgress("Sound effects painted", 1);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) when (e is EffectsException || e is IOException || e is ArgumentException)
+            {
+                _cannotPaint = true; // until the settings are saved again
+                if (!IsDisposed) { SetProgress("", 0); TellAboutEffects(e.Message, "Sound effects are not painted. "); }
+            }
+            finally { _painting = false; Painter.StopLater(); }
+        }
+
+        async Task<ToPaint> NextToPaintAsync()
+        {
+            bool capitals = _settings.Capitals; string target = _settings.Target;
+            Func<string, byte[], List<TextBlock>, List<string>, ToPaint> look = (path, image, blocks, translated) =>
+            {
+                if (blocks.Count != translated.Count) return null;
+                var texts = translated.Select(t => Overlay.AsDrawn(t, capitals, target)).ToList();
+                var left = Enumerable.Range(0, blocks.Count).Where(i => PaintedEffect.IsWanted(blocks[i], texts[i]) && !PaintedEffect.IsTried(path, blocks[i], texts[i])).ToList();
+                return left.Count == 0 ? null : new ToPaint { Path = path, Image = image, Blocks = blocks, Texts = texts, Left = left };
+            };
+            foreach (var page in _pages.Where(p => p.Reading != null && p.Translated != null).ToList())
+            {
+                var found = look(page.Path, page.Reading.Image, page.Reading.Blocks.ToList(), page.Translated);
+                if (found != null) return found;
+            }
+            if (!_settings.WholeFolder || !_mayWork) return null;
+            var files = _files; int start = Math.Max(0, _index);
+            string readWith = ReadWith, translatedWith = TranslatedWith, secondWith = SecondWith;
+            foreach (string path in Enumerable.Range(0, files.Count).Select(i => files[(start + i) % files.Count]).Where(f => !_looked.Contains(f)).ToList())
+            {
+                var found = await Task.Run(() =>
+                {
+                    bool second;
+                    var saved = FolderStore.Load(path, readWith);
+                    var translated = FolderStore.Translation(saved, translatedWith, secondWith, out second);
+                    return translated == null ? null : look(path, null, FolderStore.Blocks(saved), translated);
+                });
+                if (_files != files) return await NextToPaintAsync();
+                if (found == null) { _looked.Add(path); continue; }
+                found.Image = (await _ocr.LoadAsync(File.ReadAllBytes(path), _closing.Token)) ;
+                return found;
+            }
+            return null;
+        }
+
         bool _toldAboutCard, _toldAboutEffects;
 
-        void TellAboutEffects(string problem)
+        const string NotReworded = "The wording is not improved. ";
+
+        void TellAboutEffects(string problem, string what = "Sound effects are not translated. ")
         {
             if (_toldAboutEffects || _full || _banner.Visible) return;
             _toldAboutEffects = true;
-            string text = "Sound effects are not translated. " + problem;
+            string text = what + problem;
             if (LocalAi.CanStart && problem.Contains("not running"))
                 ShowBanner(text, "Start it", async () =>
                 {
@@ -902,15 +1030,27 @@ namespace ImageTranslate
             if (placed)
             {
                 bool capitals = _settings.Capitals, match = _settings.MatchStyle, fill = _settings.FillArt; string target = _settings.Target;
-                var picture = await Task.Run(() => Overlay.Render(reading.Image, reading.Blocks, translated, capitals, target, match, fill ? GraphicsCard.Shared() : null));
+                bool paint = CanPaint;
+                var picture = await Task.Run(() =>
+                {
+                    Dictionary<int, PaintedEffect> painted = null;
+                    try
+                    {
+                        if (paint) painted = PaintedEffect.Load(page.Path, reading.Blocks, translated.Select(t => Overlay.AsDrawn(t, capitals, target)).ToList(), SizeOf(reading.Image));
+                        return Overlay.Render(reading.Image, reading.Blocks, translated, capitals, target, match, fill ? GraphicsCard.Shared() : null, painted);
+                    }
+                    finally { if (painted != null) foreach (var one in painted.Values) one.Dispose(); }
+                });
                 if (cancel.IsCancellationRequested) { picture.Dispose(); return; }
                 if (GraphicsCard.Problem != null && !_toldAboutCard && !_full && !_banner.Visible) { _toldAboutCard = true; ShowBanner(GraphicsCard.Problem, null, null); }
                 var old = page.Translation;
                 page.Translation = picture;
                 Present(page);
                 old?.Dispose();
+                PaintEffects();
             }
-            SetStatus(page, "Read as " + (_languages.FirstOrDefault(l => l.Tag == reading.Language)?.Name ?? "unknown") + ", translated to " + TargetLanguage.For(_settings.Target).Name + " with " + Services.For(_settings.Service).Name + "."
+            SetStatus(page, "Read as " + (_languages.FirstOrDefault(l => l.Tag == reading.Language)?.Name ?? "unknown") + ", translated to " + TargetLanguage.For(_settings.Target).Name + " with " + ((page.BySecond ? Translators.Second(_settings) : null) ?? Services.For(_settings.Service)).Name + "."
+                + (page.BySecond && page.ServiceProblem != null ? " " + page.ServiceProblem : "")
                 + (placed ? "" : " The image was not updated, because the number of paragraphs changed."));
         }
 
@@ -924,19 +1064,39 @@ namespace ImageTranslate
             try
             {
                 bool same = paragraphs.Count == page.Reading.Blocks.Count;
-                var translated = await SoundEffects.TranslateAsync(paragraphs, paragraphs.Select((p, i) => same && page.Reading.Blocks[i].Effect).ToList(), page.Reading.Language, TargetLanguage.For(_settings.Target), _makeTranslator(_settings), LocalAi.For(_settings), null, cancel);
+                var translator = _makeTranslator(_settings);
+                var translated = await SoundEffects.TranslateAsync(paragraphs, paragraphs.Select((p, i) => same && page.Reading.Blocks[i].Effect).ToList(), page.Reading.Language, TargetLanguage.For(_settings.Target), translator, LocalAi.For(_settings), null, cancel);
                 if (cancel.IsCancellationRequested) return;
+                page.BySecond = SecondService.IsUsed(translator); page.ServiceProblem = SecondService.ProblemOf(translator);
+                if (same)
+                {
+                    string problem = null;
+                    var typed = page.Reading.Blocks.Select((b, i) => { var block = new TextBlock { Text = paragraphs[i], Effect = b.Effect }; block.Lines.AddRange(b.Lines); return block; }).ToList();
+                    translated = await RewordAsync(page.Reading.Image, typed, translated, p => problem = p, cancel);
+                    if (cancel.IsCancellationRequested) return;
+                    page.RewordProblem = problem;
+                }
                 if (translated.Count == page.Reading.Blocks.Count)
                 {
                     // Keep the correction, also for the next time this image is opened.
                     for (int i = 0; i < paragraphs.Count; i++) page.Reading.Blocks[i].Text = paragraphs[i];
-                    FolderStore.Save(page.Path, SavedAs(page), page.Reading, TranslatedWith, translated);
+                    FolderStore.Save(page.Path, SavedAs(page), page.Reading, SavedAs(page, TranslatedWith, SecondWith), translated);
                     if (page.Job.Done) _jobs.Remove(page.Job);
                 }
                 await DrawTranslationAsync(page, translated, cancel);
             }
             catch (OperationCanceledException) { }
             catch (Exception e) { if (!cancel.IsCancellationRequested) SetStatus(page, e.Message); }
+        }
+
+        /// <summary>Lets the local model improve the wording, when that is switched on. When it cannot, the translation stays as it was.</summary>
+        async Task<List<string>> RewordAsync(byte[] image, List<TextBlock> blocks, List<string> translated, Action<string> failed, CancellationToken cancel)
+        {
+            var reworder = LocalAi.Reworder(_settings);
+            if (reworder == null) return translated;
+            var target = TargetLanguage.For(_settings.Target);
+            try { return await Task.Run(() => Rewording.ApplyAsync(reworder, image, blocks, translated, target, cancel)); }
+            catch (EffectsException e) { failed(e.Message); TellAboutEffects(e.Message, NotReworded); return translated; }
         }
 
         /// <summary>Reads and translates a part of an image again, and adds the result to what is known of the image.</summary>
@@ -950,16 +1110,16 @@ namespace ImageTranslate
             }
             // Goes on when another image is shown, since the result is saved.
             var cancel = _closing.Token;
-            string readWith = ReadWith, translatedWith = TranslatedWith;
+            string readWith = ReadWith, translatedWith = TranslatedWith, secondWith = SecondWith;
             var target = TargetLanguage.For(_settings.Target);
             var translator = _makeTranslator(_settings);
             var effects = LocalAi.For(_settings);
             SetStatus(page, "Reading that part again...", true);
             try
             {
-                string language = _settings.OcrLanguage, expected = page.Reading.Blocks.Count > 0 ? page.Reading.Language : null;
+                string language = _settings.OcrLanguage, also = OtherLanguage.Of(_settings), expected = page.Reading.Blocks.Count > 0 ? page.Reading.Language : null;
                 var image = page.Reading.Image;
-                var found = await Task.Run(() => _ocr.ReadAreaAsync(image, area, language, expected, cancel));
+                var found = await Task.Run(() => _ocr.ReadAreaAsync(image, area, language, also, expected, cancel));
                 if (effects != null)
                     try { SoundEffects.Choose(found, area, await Task.Run(() => effects.ReadAreaAsync(image, area, cancel))); }
                     catch (EffectsException e) { TellAboutEffects(e.Message); }
@@ -967,8 +1127,9 @@ namespace ImageTranslate
                 if (found.Blocks.Count == 0) { tell("No text could be read there. Try a rectangle that fits closely around one piece of text."); return; }
                 if (_pages.Contains(page)) SetStatus(page, "Translating that part...", true);
                 var translated = await SoundEffects.TranslateAsync(found.Blocks.Select(b => b.Text).ToList(), found.Blocks.Select(b => b.Effect).ToList(), found.Language, target, translator, effects, null, cancel);
+                translated = await RewordAsync(image, found.Blocks, translated, p => { }, cancel);
                 if (cancel.IsCancellationRequested) return;
-                if (readWith != ReadWith || translatedWith != TranslatedWith) { tell("The settings changed. Draw the rectangle again."); return; }
+                if (readWith != ReadWith || translatedWith != TranslatedWith || secondWith != SecondWith) { tell("The settings changed. Draw the rectangle again."); return; }
 
                 // The image can have been left and opened again in the meantime.
                 var now = _pages.FirstOrDefault(p => p.Path == page.Path && p.Reading != null && (p.Translated != null || p.Reading.Blocks.Count == 0)) ?? page;
@@ -982,7 +1143,9 @@ namespace ImageTranslate
                 texts.InsertRange(at, translated);
                 now.Reading = new OcrOutput { Image = image, Language = now.Reading.Blocks.Count > 0 ? now.Reading.Language : found.Language, Blocks = blocks, EffectsProblem = now.Reading.EffectsProblem };
                 now.Translated = texts;
-                string error = FolderStore.Save(now.Path, SavedAs(now), now.Reading, translatedWith, texts);
+                // The rest of the image can still be from the first service.
+                if (SecondService.IsUsed(translator)) { now.BySecond = true; now.ServiceProblem = SecondService.ProblemOf(translator); }
+                string error = FolderStore.Save(now.Path, SavedAs(now), now.Reading, SavedAs(now, translatedWith, secondWith), texts);
                 if (error == null) _jobs.RemoveAll(j => j.Done && j.Path == now.Path); // it still has the old result
                 if (!_pages.Contains(now)) return;
                 if (now == Active) ShowOriginalText(now);

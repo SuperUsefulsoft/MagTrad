@@ -43,11 +43,12 @@ namespace ImageTranslate
         Task<byte[]> LoadAsync(byte[] image, CancellationToken cancel);
         /// <summary>A small version of an image, as a JPEG.</summary>
         Task<byte[]> ThumbnailAsync(byte[] image, int size, CancellationToken cancel);
-        Task<OcrOutput> ReadAsync(byte[] image, string language, Action<byte[]> loaded, CancellationToken cancel);
+        /// <param name="also">A second language that can be in the image, or null.</param>
+        Task<OcrOutput> ReadAsync(byte[] image, string language, string also, Action<byte[]> loaded, CancellationToken cancel);
         /// <summary>Reads one part again, in more ways than ReadAsync does.</summary>
         /// <param name="image">The picture that came from ReadAsync.</param>
         /// <param name="expected">The language of the rest of the image, or null.</param>
-        Task<OcrOutput> ReadAreaAsync(byte[] image, Rectangle area, string language, string expected, CancellationToken cancel);
+        Task<OcrOutput> ReadAreaAsync(byte[] image, Rectangle area, string language, string also, string expected, CancellationToken cancel);
     }
 
     /// <summary>The OCR built into Windows 10 and 11. Runs on this computer; the image is never uploaded.</summary>
@@ -68,9 +69,9 @@ namespace ImageTranslate
 
         /// <param name="language">A language tag, or null to try every installed one.</param>
         /// <param name="loaded">Called with the picture as soon as it is open, before its text is read.</param>
-        public async Task<OcrOutput> ReadAsync(byte[] image, string language, Action<byte[]> loaded, CancellationToken cancel)
+        public async Task<OcrOutput> ReadAsync(byte[] image, string language, string also, Action<byte[]> loaded, CancellationToken cancel)
         {
-            var languages = Chosen(language);
+            var languages = Chosen(language, also);
             using (var bitmap = await DecodeAsync(image, cancel).ConfigureAwait(false))
             {
                 var output = new OcrOutput { Image = ToJpeg(bitmap) };
@@ -88,27 +89,47 @@ namespace ImageTranslate
                     blocks.Add(found);
                     texts.Add(new OcrCandidate { Language = l.LanguageTag, Text = string.Join("\n", found.Select(b => b.Text)) });
                 }
-                int best = TextTools.PickBest(texts);
+                // The second language only adds to the first one, and does not take its place.
+                int second = also == null ? -1 : texts.FindIndex(t => SourceLanguage.Same(t.Language, also));
+                bool alone = texts.Count < 2 || second >= 0 && language == null && OtherLanguage.IsMost(blocks[second], also);
+                int best = TextTools.PickBest(second < 0 || alone ? texts : texts.Select((t, i) => i == second ? new OcrCandidate { Language = t.Language, Text = "" } : t).ToList());
                 if (best >= 0) { output.Language = texts[best].Language; output.Blocks = blocks[best]; }
+                if (second >= 0 && second != best)
+                {
+                    if (best < 0) output.Language = language ?? "";
+                    string first = output.Language;
+                    foreach (var place in OtherLanguage.Add(output, blocks[second], texts[second].Language).Take(MostMissed))
+                    {
+                        // Up close, the first language can often read what it missed in the whole image.
+                        if (first.Length == 0) break;
+                        int more = Math.Max(6, Math.Min(place.Width, place.Height) / 3);
+                        var again = await ReadAreaAsync(output.Image, Rectangle.Inflate(place, more, more), first, null, first, cancel).ConfigureAwait(false);
+                        again.Blocks.RemoveAll(b => TextTools.NativeLetters(b.Text, first) < 2 || output.Blocks.Any(o => SoundEffects.Share(SoundEffects.Box(o), SoundEffects.Box(b)) > 0.3 || SoundEffects.Share(SoundEffects.Box(b), SoundEffects.Box(o)) > 0.3));
+                        output.Blocks.AddRange(again.Blocks);
+                    }
+                }
                 return output;
             }
         }
 
-        public Task<OcrOutput> ReadAreaAsync(byte[] image, Rectangle area, string language, string expected, CancellationToken cancel)
+        public Task<OcrOutput> ReadAreaAsync(byte[] image, Rectangle area, string language, string also, string expected, CancellationToken cancel)
         {
-            var engines = Chosen(language)
+            var engines = Chosen(language, also)
                 .Select(l => new { l.LanguageTag, Engine = OcrEngine.TryCreateFromLanguage(l) }).Where(e => e.Engine != null).ToDictionary(e => e.LanguageTag, e => e.Engine);
             if (engines.Count == 0) throw NotInstalled(language);
             return AreaReader.ReadAsync(image, area, engines.Keys.ToList(), expected, (int)OcrEngine.MaxImageDimension, async (picture, tag) =>
             {
                 using (var bitmap = ToSoftwareBitmap(picture))
                     return (await engines[tag].RecognizeAsync(bitmap).AsTask(cancel).ConfigureAwait(false)).Lines.Select(ToLine).ToList();
-            });
+            }, also);
         }
 
-        static List<Language> Chosen(string language)
+        const int MostMissed = 12; // each takes a moment
+
+        static List<Language> Chosen(string language, string also)
         {
             var tags = SourceLanguage.Choose(OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag), language);
+            if (also != null) tags = tags.Union(SourceLanguage.Choose(OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag), also)).ToList();
             return OcrEngine.AvailableRecognizerLanguages.Where(l => tags.Contains(l.LanguageTag)).ToList();
         }
 

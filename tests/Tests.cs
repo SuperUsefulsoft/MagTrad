@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 using ImageTranslate;
 
 /// <summary>
-/// Checks of sound effects, their style, and LibreTranslate on this computer. Without arguments, nothing outside this program is needed.
+/// Checks of sound effects, their style, the second service, and LibreTranslate on this computer. Without arguments, nothing outside this program is needed.
 /// With --libre and the folder of an installed LibreTranslate, it is started and translates.
 /// With the paths of images, each is read, translated and drawn with Windows, LM Studio and the graphics card; the result goes beside it.
 /// </summary>
@@ -53,12 +53,12 @@ static class Tests
         public List<OcrLanguage> Languages() => new List<OcrLanguage>();
         public Task<byte[]> LoadAsync(byte[] image, CancellationToken cancel) => Task.FromResult(image);
         public Task<byte[]> ThumbnailAsync(byte[] image, int size, CancellationToken cancel) => Task.FromResult(image);
-        public Task<OcrOutput> ReadAsync(byte[] image, string language, Action<byte[]> loaded, CancellationToken cancel)
+        public Task<OcrOutput> ReadAsync(byte[] image, string language, string also, Action<byte[]> loaded, CancellationToken cancel)
         {
             Read++; loaded(image);
             return Task.FromResult(new OcrOutput { Image = image, Language = "ja", Blocks = new List<TextBlock> { Spoken("こんにちは、元気ですか", new Rectangle(10, 10, 180, 30)) } });
         }
-        public Task<OcrOutput> ReadAreaAsync(byte[] image, Rectangle area, string language, string expected, CancellationToken cancel) => ReadAsync(image, language, i => { }, cancel);
+        public Task<OcrOutput> ReadAreaAsync(byte[] image, Rectangle area, string language, string also, string expected, CancellationToken cancel) => ReadAsync(image, language, also, i => { }, cancel);
     }
 
     static TextBlock Spoken(string text, Rectangle box) { var b = SoundEffects.Block(text, box); b.Effect = false; return b; }
@@ -68,7 +68,7 @@ static class Tests
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         if (args.Length == 2 && args[0] == "--libre") { LocalLibre.Folder = args[1]; RealLibre().GetAwaiter().GetResult(); Console.WriteLine(_passed + " passed, " + _failed + " failed"); return _failed == 0 ? 0 : 1; }
         if (args.Length > 0) return Pages(args).GetAwaiter().GetResult();
-        Words(); Merging(); Answers(); Looks(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult();
+        Words(); Merging(); Answers(); Looks(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult(); Second().GetAwaiter().GetResult(); Also().GetAwaiter().GetResult(); Reworded().GetAwaiter().GetResult(); PaintedParts();
         Console.WriteLine(_passed + " passed, " + _failed + " failed");
         return _failed == 0 ? 0 : 1;
     }
@@ -76,6 +76,11 @@ static class Tests
     static async Task<TranslationException> Refused(Func<Task> work)
     {
         try { await work(); return null; } catch (TranslationException e) { return e; }
+    }
+
+    static async Task<bool> Answers(int port)
+    {
+        using (var c = new TcpClient()) try { await c.ConnectAsync(IPAddress.Loopback, port); return true; } catch (SocketException) { return false; }
     }
 
     static async Task Libre()
@@ -102,8 +107,13 @@ static class Tests
             Same("names", LocalLibre.Names(new[] { "zt", "ko" }), "Chinese (Traditional), Korean");
             e = await Refused(() => new LibreTranslator(LocalLibre.Address, "").TranslateAsync(new[] { "안녕하세요" }, "ko", english, CancellationToken.None));
             Check("says which language it lacks", e != null && e.Message.Contains("Korean") && e.Missing.Single() == "ko");
-            e = await Refused(() => new LibreTranslator(LocalLibre.Address, "").TranslateAsync(new[] { "こんにちは" }, "ja", english, CancellationToken.None));
-            Check("a program that does not start", e != null && e.LimitReached && e.Missing == null && e.Message.Contains("could not be started"));
+            // One that runs already, such as for MagTrad itself, answers instead.
+            if (!await Answers(new Uri(LocalLibre.Address).Port))
+            {
+                e = await Refused(() => new LibreTranslator(LocalLibre.Address, "").TranslateAsync(new[] { "こんにちは" }, "ja", english, CancellationToken.None));
+                Check("a program that does not start", e != null && e.LimitReached && e.Missing == null && e.Message.Contains("could not be started"));
+            }
+            else Console.WriteLine("SKIPPED  a program that does not start: LibreTranslate is running");
         }
         finally { LocalLibre.Folder = before; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
         Check("chosen", LocalLibre.Chosen(new Settings { Service = "LibreTranslate", LibreAddress = LocalLibre.Address }));
@@ -223,6 +233,252 @@ static class Tests
         LocalAi.TryAgain();
     }
 
+    // ---- Painted sound effects ----
+
+    static Bitmap Flat(int w, int h, Color back, Rectangle box, Color fill)
+    {
+        var b = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(b)) using (var brush = new SolidBrush(fill)) { g.Clear(back); g.FillRectangle(brush, box); }
+        return b;
+    }
+
+    static void PaintedParts()
+    {
+        var wide = SoundEffects.Block("ドドド", new Rectangle(100, 100, 200, 100));
+        Check("a short word is painted", PaintedEffect.IsWanted(wide, "RUMBLE") && PaintedEffect.IsWanted(wide, "BA-DUMP"));
+        Check("not speech, long, vertical, unchanged or in other letters", !PaintedEffect.IsWanted(Spoken("ドドド", new Rectangle(100, 100, 200, 100)), "RUMBLE") && !PaintedEffect.IsWanted(wide, "A very long sound effect") && !PaintedEffect.IsWanted(SoundEffects.Block("ゴゴゴ", new Rectangle(0, 0, 80, 300)), "RUMBLE")
+            && !PaintedEffect.IsWanted(SoundEffects.Block("BOOM", new Rectangle(0, 0, 200, 100)), "BOOM") && !PaintedEffect.IsWanted(wide, "БУМ"));
+        Same("the part around it stays in the image", PaintedEffect.Around(wide, new Size(320, 400)), Rectangle.FromLTRB(60, 60, 320, 240));
+        var size = PaintedEffect.PaintSize(new Size(280, 180)); Check("painted in steps of 32", size.Width % 32 == 0 && size.Height % 32 == 0 && Math.Abs(size.Width * size.Height - 832 * 832) < 60000);
+        Check("spelled right", PaintedEffect.IsSpelled("B A - D U M P", "BA-DUMP!") && PaintedEffect.IsSpelled("BAM", "Bam!") && !PaintedEffect.IsSpelled("R U M M B L E", "RUMBLE") && !PaintedEffect.IsSpelled("", "RUMBLE") && !PaintedEffect.IsSpelled(null, "RUMBLE"));
+
+        var place = new Rectangle(50, 50, 200, 100); var effect = new Rectangle(100, 70, 100, 60); Rectangle changed; bool off;
+        using (var page0 = Flat(400, 300, Color.White, new Rectangle(0, 0, 0, 0), Color.Black))
+        using (var before = Flat(400, 200, Color.White, new Rectangle(0, 0, 0, 0), Color.Black))
+        using (var after = Flat(400, 200, Color.White, new Rectangle(120, 60, 160, 80), Color.Red))
+        {
+            using (var cut = PaintedEffect.Cut(page0, before, after, place, effect, new Rectangle[0], out changed, out off))
+            {
+                Same("where the letters are", changed, new Rectangle(120, 60, 160, 80));
+                Check("only what changed is kept", cut.Picture.Size == place.Size && cut.Picture.GetPixel(100, 50).ToArgb() == Color.Red.ToArgb() && cut.Picture.GetPixel(10, 10).A == 0);
+                string folder = Path.Combine(Path.GetTempPath(), "MagTrad paint " + Guid.NewGuid().ToString("N")), file = Path.Combine(folder, "page.png");
+                Directory.CreateDirectory(folder);
+                try
+                {
+                    using (var page = Flat(400, 300, Color.White, new Rectangle(0, 0, 0, 0), Color.Black)) page.Save(file, ImageFormat.Png);
+                    var block = SoundEffects.Block("ドド", new Rectangle(100, 90, 100, 60)); var blocks = new List<TextBlock> { block }; var texts = new[] { "BAM" }; var whole = new Size(400, 300);
+                    cut.Place = PaintedEffect.Around(block, whole, true); cut.Picture = new Bitmap(cut.Picture, cut.Place.Size);
+                    Check("not tried yet", !PaintedEffect.IsTried(file, block, "BAM") && PaintedEffect.Load(file, blocks, texts, whole).Count == 0);
+                    Same("saved", PaintedEffect.Save(file, block, "BAM", cut), null);
+                    var found = PaintedEffect.Load(file, blocks, texts, whole);
+                    Check("and found again", found.Count == 1 && found[0].Place == cut.Place && PaintedEffect.IsTried(file, block, "BAM") && !PaintedEffect.IsTried(file, block, "BOOM"));
+                    using (var drawn = Overlay.Render(File.ReadAllBytes(file), blocks, texts, true, "en", true, null, found))
+                        Check("drawn in place of lettering", drawn.GetPixel(cut.Place.X + cut.Place.Width / 2, cut.Place.Y + cut.Place.Height / 2).R > 200 && drawn.GetPixel(cut.Place.X + cut.Place.Width / 2, cut.Place.Y + cut.Place.Height / 2).G < 60 && drawn.GetPixel(5, 5).ToArgb() == Color.White.ToArgb());
+                    PaintedEffect.Save(file, block, "BOOM", null);
+                    Check("one that did not work out is not tried again", PaintedEffect.IsTried(file, block, "BOOM") && PaintedEffect.Load(file, blocks, new[] { "BOOM" }, whole).Count == 0);
+                    PaintedEffect.Forget(file); Check("forgotten", !PaintedEffect.IsTried(file, block, "BAM") && !PaintedEffect.IsTried(file, block, "BOOM"));
+                }
+                finally { Directory.Delete(folder, true); }
+            }
+            Check("not over other text", PaintedEffect.Cut(page0, before, after, place, new Rectangle(140, 70, 60, 60), new[] { new Rectangle(100, 70, 40, 60) }, out changed, out off) == null && !off);
+            using (var long1 = Flat(400, 200, Color.White, new Rectangle(120, 60, 160, 140), Color.Red))
+            {
+                Check("letters that go on past the edge", PaintedEffect.Cut(page0, before, long1, place, effect, new Rectangle[0], out changed, out off) == null && off);
+                using (var end = PaintedEffect.Cut(page0, before, long1, new Rectangle(50, 200, 200, 100), new Rectangle(100, 220, 100, 60), new Rectangle[0], out changed, out off)) Check("but not at the edge of the image", end != null && !off);
+            }
+            Check("nothing painted", PaintedEffect.Cut(page0, before, before, place, effect, new Rectangle[0], out changed, out off) == null);
+        }
+        Same("letters as drawn", Overlay.AsDrawn(" Bam! ", true, "en") + Overlay.AsDrawn("Bam", false, "en"), "BAM!Bam");
+    }
+
+    // ---- Rewording ----
+
+    sealed class Writer : IReworder
+    {
+        public Func<string, string, string> Answer; public int Asked; public bool Gone;
+        public string Id => "writer";
+        public Task<List<string>> RewordAsync(byte[] image, IList<TextBlock> blocks, IList<string> drafts, TargetLanguage target, CancellationToken cancel)
+        {
+            if (Gone) throw new EffectsException("LM Studio is not running.");
+            Asked += blocks.Count;
+            return Task.FromResult(blocks.Select((b, i) => Answer(b.Text, drafts[i])).ToList());
+        }
+    }
+
+    static async Task Reworded()
+    {
+        var en = TargetLanguage.For("en"); var none = CancellationToken.None;
+        Check("a better wording", Rewording.IsUsable("Let's get out of here.", "Contact Us", "ここから出よう。", en) && Rewording.IsUsable("The weather is wonderful today.", "Good luck.", "今天的天气真好啊。", en));
+        Check("not an empty, long or untranslated one", !Rewording.IsUsable("...", "Hello", "你好", en) && !Rewording.IsUsable(null, "Hello", "你好", en) && !Rewording.IsUsable(new string('a', 80), "Hello", "你好", en) && !Rewording.IsUsable("你好", "Hello", "你好。", en) && !Rewording.IsUsable("Bonjour", "Hello", "Bonjour", en));
+        Check("in the script that was asked for", !Rewording.IsUsable("Hello", "Привет", "你好", TargetLanguage.For("ru")) && Rewording.IsUsable("Здравствуй", "Привет", "你好", TargetLanguage.For("ru")));
+        Check("numbers stay", !Rewording.IsUsable("Meet me at four.", "See you at 3.", "3時に会おう", en) && Rewording.IsUsable("See you at three.", "See you at 3.", "3時に会おう", en) && !Rewording.IsUsable("I have 12 left.", "I have 15 left.", "あと15個", en) && Rewording.IsUsable("Meet me at 3.", "See you at 3.", "３時に会おう", en));
+        Same("the name of the draft", Rewording.Draft(Rewording.SavedAs("DeepL en", "a model")) + Rewording.Draft("DeepL en") + Rewording.Draft(null), "DeepL enDeepL en");
+        Same("what it is saved under", Translators.SavedAs(new Settings { Reword = true }, false) + "|" + Translators.SavedAs(new Settings(), false), "MyMemory en, reworded by automatic|MyMemory en");
+
+        var writer = new Writer { Answer = (o, d) => d.ToUpperInvariant() };
+        var blocks = new List<TextBlock> { Spoken("你好", new Rectangle(0, 0, 50, 20)), SoundEffects.Block("砰", new Rectangle(0, 50, 50, 20)), Spoken("OK", new Rectangle(0, 90, 50, 20)) };
+        Same("only speech is reworded", string.Join("|", await Rewording.ApplyAsync(writer, null, blocks, new[] { "Hello", "Bang", "OK" }, en, none)) + writer.Asked, "HELLO|Bang|OK1");
+
+        string folder = Path.Combine(Path.GetTempPath(), "MagTrad words " + Guid.NewGuid().ToString("N")), file = Path.Combine(folder, "page.png");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllBytes(file, new byte[] { 1 });
+            var service = new Only { From = "ja", Answer = "hello" };
+            Func<IReworder, PageJob> job = w => new PageJob("", file, null, "plain", en, w == null ? "T en" : "T en, reworded by writer", new Ocr(), service, TimeSpan.Zero, null, null, null, null, w);
+            writer.Gone = true;
+            var first = job(writer); var shown = await first.Translation;
+            Check("without the model the draft is shown", shown.All(t => t == "hello") && first.RewordProblem == "LM Studio is not running.");
+            int sent = service.Sent.Count; writer.Gone = false;
+            var later = job(writer); shown = await later.Translation;
+            Check("later it is reworded, and nothing is sent again", shown.Any(t => t == "HELLO") && service.Sent.Count == sent && !later.WasSaved && later.RewordProblem == null);
+            int asked = writer.Asked; var again = job(writer); shown = await again.Translation;
+            Check("and then it is saved", shown.Any(t => t == "HELLO") && again.WasSaved && writer.Asked == asked);
+            var off = job(null); shown = await off.Translation;
+            Check("switched off, the draft is still there", off.WasSaved && shown.All(t => t == "hello") && service.Sent.Count == sent);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    // ---- A second language in the images ----
+
+    /// <summary>Translates only from one language, and gives everything else back as it was.</summary>
+    sealed class Only : ITranslator
+    {
+        public string From, Answer; public TranslationException Fails; public List<string> Sent = new List<string>();
+        public Task<List<string>> TranslateAsync(IList<string> texts, string language, TargetLanguage target, CancellationToken cancel)
+        {
+            Sent.AddRange(texts);
+            if (Fails != null && texts.Contains("爆発")) throw Fails;
+            return Task.FromResult(texts.Select(t => t == "爆発" && From == "zh" ? t : Answer).ToList());
+        }
+    }
+
+    static async Task Also()
+    {
+        Check("kana in a Chinese page", OtherLanguage.IsClearly("ガシャーン", "ja", "zh-Hans-CN") && OtherLanguage.IsClearly("絶対に諦めない", "ja", "zh-Hans-CN"));
+        Check("Chinese that was read as Japanese", !OtherLanguage.IsClearly("姉父,清收我カ徒", "ja", "zh-Hans-CN") && !OtherLanguage.IsClearly("速把釗的力量太強大了", "ja", "zh-Hans-CN"));
+        Check("Korean, and a smudge read as it", OtherLanguage.IsClearly("쾅쾅", "ko", "zh-Hans-CN") && !OtherLanguage.IsClearly("뚗¥년卜", "ko", "zh-Hans-CN"));
+
+        var speech = Spoken("我绝对不会放弃的。", new Rectangle(100, 100, 300, 40));
+        var page = new OcrOutput { Language = "zh-Hans-CN", Blocks = new List<TextBlock> { speech, Spoken("下牛下", new Rectangle(100, 300, 290, 80)) } };
+        var missed = OtherLanguage.Add(page, new[] { Spoken("我絶対不会放弃的。", new Rectangle(100, 100, 300, 40)), Spoken("ドドドド", new Rectangle(100, 300, 300, 80)), Spoken("伽到底是准?", new Rectangle(600, 100, 200, 40)) }, "ja");
+        Same("added in the place of what was misread", string.Join("|", page.Blocks.Select(b => b.Text + b.Effect)), "我绝对不会放弃的。False|ドドドドTrue");
+        Same("the image stays Chinese", page.Language, "zh-Hans-CN");
+        Same("and a missed bubble is told", missed.Single(), new Rectangle(600, 100, 200, 40));
+        page = new OcrOutput { Language = "zh-Hans-CN", Blocks = new List<TextBlock> { Spoken("乙乙力、犭出弓", new Rectangle(0, 0, 200, 40)) } };
+        OtherLanguage.Add(page, new[] { Spoken("ここから出よう。", new Rectangle(0, 0, 200, 40)) }, "ja");
+        Same("a page that is Japanese after all", page.Language + page.Blocks.Single().Text, "jaここから出よう。");
+
+        page = new OcrOutput { Language = "zh-Hans-CN", Blocks = new List<TextBlock> { SoundEffects.Block("ザワザワ", new Rectangle(860, 760, 80, 310)) } };
+        SoundEffects.Merge(page, new[] { SoundEffects.Block("ザワザワ", new Rectangle(780, 700, 60, 300)), SoundEffects.Block("ザワザワ", new Rectangle(100, 100, 60, 300)) });
+        Same("an effect that both found is there once", string.Join(",", page.Blocks.Select(b => (int)b.Left)), "860,100");
+
+        var en = TargetLanguage.For("en"); var none = CancellationToken.None;
+        Check("still Chinese", OtherLanguage.Untranslated("爆発", "爆発", en) && OtherLanguage.Untranslated("何だ？", "?", en));
+        Check("translated", !OtherLanguage.Untranslated("爆発", "Explosion", en) && !OtherLanguage.Untranslated("BOOM", "BOOM", en) && !OtherLanguage.Untranslated("爆発", "爆発", TargetLanguage.For("zh-CN")));
+        Only zh = new Only { From = "zh", Answer = "from Chinese" }, ja = new Only { From = "ja", Answer = "from Japanese" };
+        Func<Task<string>> ask = async () => string.Join("|", await new OtherLanguage(zh, ja, "zh-CN", "ja").TranslateAsync(new[] { "你好", "爆発" }, "zh-Hans-CN", en, none));
+        Same("what stays as it was is sent as Japanese", await ask() + ja.Sent.Count, "from Chinese|from Japanese1");
+        zh.Fails = new TranslationException("Cannot."); ja.Sent.Clear();
+        Same("so is what fails", await ask() + string.Join(",", ja.Sent), "from Chinese|from Japanese爆発");
+        zh.Fails = new TranslationException("Full.", true); ja.Sent.Clear();
+        Check("but not after a limit", (await Refused(() => ask()))?.Message == "Full." && ja.Sent.Count == 0);
+        zh.Fails = new TranslationException("Gone.", unreachable: true);
+        Check("and not when nobody answers", (await Refused(() => ask()))?.Message == "Gone." && ja.Sent.Count == 0);
+        SecondService.TryAgain(); zh.Fails = new TranslationException("Full.", true);
+        var helped = new OtherLanguage(new SecondService(zh, ja, "also"), ja, "zh-CN", "ja"); await helped.TranslateAsync(new[] { "爆発" }, "zh-Hans-CN", en, none);
+        Check("the second service is still told", SecondService.IsUsed(helped) && SecondService.ProblemOf(helped) == "Full."); SecondService.TryAgain();
+
+        Check("no second language by default", OtherLanguage.Of(new Settings()) == null && !(Translators.For(new Settings()) is OtherLanguage));
+        Check("not the same one twice", OtherLanguage.Of(new Settings { OcrLanguage = "ja", AlsoLanguage = "ja-JP" }) == null);
+        Check("with two languages", Translators.For(new Settings { OcrLanguage = "zh-Hans-CN", AlsoLanguage = "ja" }) is OtherLanguage);
+    }
+
+    // ---- The second service ----
+
+    /// <summary>A service that refuses, or that answers with its own name.</summary>
+    sealed class Named : ITranslator
+    {
+        public string Name; public TranslationException Fails; public int Asked;
+        public Task<List<string>> TranslateAsync(IList<string> texts, string language, TargetLanguage target, CancellationToken cancel)
+        {
+            Asked++;
+            if (Fails != null) throw Fails;
+            return Task.FromResult(texts.Select(t => Name).ToList());
+        }
+    }
+
+    static async Task Second()
+    {
+        var en = TargetLanguage.For("en"); var none = CancellationToken.None;
+        Named a = new Named { Name = "first" }, b = new Named { Name = "second" };
+        Func<SecondService> both = () => new SecondService(a, b, "test");
+        Func<SecondService, Task<string>> ask = async s => (await s.TranslateAsync(new[] { "はい", "いいえ" }, "ja", en, none))[1];
+        SecondService.TryAgain();
+
+        var work = both();
+        Same("the first one is used", await ask(work) + b.Asked + work.Used + work.Problem, "first0False");
+        a.Fails = new TranslationException("Busy.");
+        work = both();
+        Same("the second one helps out", await ask(work) + work.Used + work.Problem, "secondTrueBusy.");
+        a.Fails = null; work = both();
+        Same("one failure is no reason to leave it", await ask(work) + work.Used, "firstFalse");
+
+        a.Fails = new TranslationException("Used up.", true); a.Asked = 0;
+        await ask(both()); work = both();
+        Same("after a limit it is left alone", await ask(work) + a.Asked + work.Problem, "second1Used up.");
+        Same("but not with another key", await ask(new SecondService(a, b, "other key")) + a.Asked, "second2");
+        a.Fails = null; SecondService.TryAgain();
+        Same("until Settings are saved", await ask(both()), "first");
+
+        a.Fails = new TranslationException("Busy."); a.Asked = 0;
+        for (int i = 0; i < 5; i++) await ask(both());
+        Same("several failures in a row", a.Asked, 3);
+        SecondService.TryAgain(); a.Asked = 0;
+        a.Fails = new TranslationException("No Korean.", true, new List<string> { "ko" });
+        for (int i = 0; i < 3; i++) await ask(both());
+        Same("a missing language only counts for that image", a.Asked, 3);
+
+        b.Fails = new TranslationException("Down.");
+        var e = await Refused(() => ask(both()));
+        Check("both reasons", e != null && e.Message.Contains("No Korean.") && e.Message.Contains("Down.") && !e.LimitReached && e.Missing.Single() == "ko");
+        b.Fails = new TranslationException("Full.", true);
+        Check("the folder stops when neither takes more", (await Refused(() => ask(both()))).LimitReached);
+        var stop = new CancellationTokenSource(); stop.Cancel(); b.Fails = null; b.Asked = 0;
+        bool stopped = false;
+        try { await new SecondService(new Stopped(), b, "stopped").TranslateAsync(new[] { "はい" }, "ja", en, stop.Token); } catch (OperationCanceledException) { stopped = true; }
+        Check("stopping is no failure", stopped && b.Asked == 0);
+
+        Check("none by default", Translators.Second(new Settings()) == null && !(Translators.For(new Settings()) is SecondService));
+        Check("not the same one twice", Translators.Second(new Settings { Service = "DeepL", SecondService = "DeepL" }) == null);
+        var s1 = new Settings { Service = "DeepL", SecondService = "MyMemory" };
+        Check("two", Translators.For(s1) is SecondService);
+        Same("saved as before", Translators.SavedAs(s1, false), "DeepL en");
+        Check("the second one's are kept apart", Translators.SavedAs(s1, true) != "MyMemory en" && Translators.SavedAs(s1, true) != "DeepL en");
+        Check("LibreTranslate on this PC as the second", LocalLibre.Chosen(new Settings { SecondService = "LibreTranslate", LibreAddress = LocalLibre.Address }));
+
+        string folder = Path.Combine(Path.GetTempPath(), "MagTrad test " + Guid.NewGuid().ToString("N")), file = Path.Combine(folder, "1.png");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            using (var p = new Bitmap(400, 400)) p.Save(file, ImageFormat.Png);
+            SecondService.TryAgain(); a.Fails = new TranslationException("Used up.", true); a.Asked = b.Asked = 0;
+            Func<string, PageJob> job = second => new PageJob("", file, null, "plain", en, "First en", new Ocr(), second == null ? (ITranslator)a : both(), TimeSpan.Zero, null, null, second);
+            var page = job("First en, by Second"); Same("a page", (await page.Translation)[0] + page.BySecond + page.ServiceProblem, "secondTrueUsed up.");
+            page = job("First en, by Second"); Same("a page opened again", (await page.Translation)[0] + page.BySecond + page.WasSaved + a.Asked + b.Asked, "secondTrueTrue11");
+            a.Fails = null;
+            page = job(null); Same("without the second service, the first does it again", (await page.Translation)[0] + page.BySecond, "firstFalse");
+            page = job("First en, by Second"); Same("the first one's goes before", (await page.Translation)[0] + page.BySecond + page.WasSaved, "firstFalseTrue");
+        }
+        finally { Directory.Delete(folder, true); SecondService.TryAgain(); }
+    }
+
+    sealed class Stopped : ITranslator
+    {
+        public Task<List<string>> TranslateAsync(IList<string> texts, string language, TargetLanguage target, CancellationToken cancel) { cancel.ThrowIfCancellationRequested(); return null; }
+    }
+
     // ---- The look of sound effects ----
 
     /// <summary>Draws a word on a striped background, and measures it.</summary>
@@ -295,7 +551,7 @@ static class Tests
         foreach (string file in files)
         {
             var clock = Stopwatch.StartNew();
-            var reading = await ocr.ReadAsync(File.ReadAllBytes(file), null, i => { }, none);
+            var reading = await ocr.ReadAsync(File.ReadAllBytes(file), null, null, i => { }, none);
             long read = clock.ElapsedMilliseconds;
             Console.WriteLine("== " + Path.GetFileName(file) + "  Windows read: " + string.Join(" / ", reading.Blocks.Select(b => b.Text)));
             await SoundEffects.AddAsync(reading, ai, none);

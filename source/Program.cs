@@ -113,7 +113,7 @@ namespace ImageTranslate
                             g.DrawString("Hello world 123", font, Brushes.Black, 20, 20);
                         }
                         bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
-                        return string.Join(" / ", (await ocr.ReadAsync(stream.ToArray(), null, image => { }, none)).Blocks.Select(b => b.Text));
+                        return string.Join(" / ", (await ocr.ReadAsync(stream.ToArray(), null, null, image => { }, none)).Blocks.Select(b => b.Text));
                     }
                 });
                 await step("Translating \"Bonjour tout le monde\" to English with MyMemory", async () =>
