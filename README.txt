@@ -1,0 +1,144 @@
+MAGTRAD
+An image viewer that shows images with their text translated in place, such as Japanese, Chinese
+and Korean comics in English. Many other languages can be chosen. Needs Windows 10 or 11.
+
+SET UP (once)
+1. Double-click MagTrad.exe. Windows may warn that it is not signed.
+2. If a yellow bar says that a language cannot be read yet, click Install and accept the
+   administrator prompt. It installs Microsoft's own text recognition. Then restart the app.
+
+BROWSER
+- Click "Open folder", or drop a folder or an image on the window.
+- Click an image to open it, or a subfolder to go into it. "Up" goes to the folder above.
+- The folder tree on the left goes to any folder on the computer. Drag its edge to change its
+  width, or click "Folders" to hide it.
+- A green mark shows that an image is translated. The folder is translated in the background, and
+  the bottom of the window shows how far it is.
+- A folder that you only pass through is not translated until you open an image in it.
+
+IMAGE
+- Turn the mouse wheel to go to the next or previous image. Esc goes back to the browser.
+- "Original" switches the translation off and on. "Text" shows the text beside the image, where you
+  can correct a misread word and translate it again. The correction is saved.
+- "Fit width" suits tall pages. The wheel then scrolls to the end of the page before it goes on.
+- To see 2 or 3 images side by side, press 2 or 3, or choose it in Settings. They run from left to
+  right, and the wheel then moves by 2 or 3 images. Press 1 for one at a time. Click one of them to
+  choose which one "Text" and "Save" are for.
+- If a piece of text was missed or misread, click "Retry area" (or press R) and draw a rectangle
+  closely around it. That part is read again in several ways, translated, and saved with the rest.
+- "Save" saves a translated copy. Your own image files are never changed.
+
+FULL SCREEN
+- Press F11, double-click the image, or click "Full screen". Esc leaves it.
+
+WEBSITES, IN CHROME OR EDGE
+- In the app, click "Websites" and follow the steps to add the add-on. This is needed once per browser.
+- On a page with comics, click the MagTrad icon in the browser, or press Alt+Shift+T. Images
+  are translated in place as you scroll to them. It goes on when you open the next page of that website in
+  the same tab. Click the icon again to stop.
+- The bar in the corner of the page switches back to the original, and can turn the translation on by
+  itself on that website.
+- For one image, right-click it and choose "Translate this image".
+- It uses the languages and the service from Settings. The app's window can be closed.
+- It translates images only. For normal text on a page, use the translation that Chrome and Edge have.
+- Keep the folder "browser add-on" and BrowserHost.exe where they are. If you move the program's folder,
+  start the app once and load the add-on again from the new place.
+
+KEYS
+  Arrows, Page Up, Page Down, Home, End   move between images
+  Enter / Esc      open an image / go back        F11      full screen
+  Backspace        folder above                   O        original or translation
+  W                fit width                      T        text beside the image
+  1, 2, 3          images side by side            F4       show or hide the folder tree
+  Ctrl+O           open a folder                  Ctrl+S   save a translated copy
+  R                read a part of the image again
+  F5               read the image again, without its saved result, corrections or retried parts
+
+SETTINGS
+Images side by side. Language in the images, language to translate to, translation service, and whether the whole
+folder is translated ahead.
+
+LETTERING
+- With "Match the style of the original lettering" ticked in Settings, each translation gets a font in
+  the style of the original: heavy, slanted, serif, handwritten or marker. Normal speech, and text
+  whose style is not clear, gets the comic font. It is a similar style, not the same font.
+- This works for text on a plain background, such as a speech bubble. Translations in other alphabets
+  only get bold or serif letters, as the matching fonts have Latin letters.
+
+VERTICAL TEXT
+- A tall column of Japanese or Chinese that is not in a bubble gets a translation that also runs from
+  top to bottom, in the place of the column. English and such lie on their side; Chinese, Japanese and
+  Korean stand upright.
+- In a bubble the translation stays horizontal, unless it would be much smaller that way.
+
+TEXT OUTSIDE BUBBLES
+- Text that is straight on a drawing is taken off, and the drawing behind it is filled in by a model
+  that runs on your graphics card. The translation goes in its place, with an outline. Nothing is sent
+  anywhere for this.
+- What is filled in is a guess. It can be a little blurred, or have something that was not there.
+- It can be switched off in Settings. Such text then gets a plain patch behind it.
+- Without a suitable graphics card the processor does it, which takes a second or more for each piece
+  of text. A bar at the top of the window says so, and why.
+- To see which card is used and how fast it is, run MagTrad.exe with --check after its path.
+- It needs the folder "model" and the .dll files beside MagTrad.exe.
+
+LANGUAGES
+- "Language in images": Automatic tries every language that Windows can read on this computer, and
+  keeps the best result. If it picks the wrong one, or is slow, choose the language yourself.
+- Windows can read 31: Arabic, Bosnian, Bulgarian, Chinese (Simplified and Traditional), Croatian,
+  Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Italian, Japanese, Korean,
+  Norwegian, Polish, Portuguese (Brazil and Portugal), Romanian, Russian, Serbian (Cyrillic and
+  Latin), Slovak, Slovenian, Spanish, Swedish and Turkish. It cannot read Thai, Hindi, Hebrew or
+  Vietnamese.
+- Those marked "to be installed" are not on this computer yet. Choose one, click Save, and click
+  Install in the yellow bar. To add several at once, run this in the program's folder:
+      "Add languages.cmd" fr-FR es-ES ru-RU
+- "Translate to" has up to 67 languages. Which ones depends on the service.
+- On websites, Automatic leaves text in Latin letters alone, because pages are full of it. Choose the
+  language in Settings to translate, for example, French comics there.
+
+SAVED RESULTS
+The text, its position and the translations are saved in a subfolder called "MagTrad data"
+inside the folder you open, one small file per image. Next time they are used again and nothing is
+sent twice. An image that has changed is read again. You can delete the subfolder at any time.
+Folders from before the app was called MagTrad keep their subfolder "Image Translate data".
+
+TRANSLATION SERVICE
+Choose one in Settings. Keys are stored encrypted for your Windows account.
+- MyMemory works at once, with no account. It allows about 5,000 characters a day, or about 50,000
+  if you fill in an e-mail address, which is then sent to MyMemory with each text.
+- DeepL often gives the most natural translation. It needs an API key from deepl.com.
+- Google Translate needs an API key from Google Cloud (console.cloud.google.com), with the Cloud
+  Translation API and billing switched on. The first 500,000 characters a month are free. After
+  that, Google charges you.
+- Microsoft Translator needs the key of a Translator resource from portal.azure.com. The free plan
+  (F0) has 2 million characters a month. Fill in the region too, unless the resource is global.
+- LibreTranslate is open source. Use libretranslate.com with a paid key, or run it on your own
+  computer and fill in http://localhost:5000 as the address. Then it is free, has no limit, and no
+  text leaves your computer. See github.com/LibreTranslate/LibreTranslate.
+When a limit is reached, the folder stops there and keeps what is done. Open the folder again later
+to continue, or choose another service.
+
+PRIVACY
+On websites, the add-on does nothing until you turn it on for a page or website. It then works the same way: images are
+read on your computer, and only their text is sent. That text is kept for 60 days in %LocalAppData%\ImageTranslate,
+so that a page seen again is not sent again.
+Images stay on your computer. The text found in them is sent to the translation service you chose. With
+"Translate the whole folder in the background" ticked, that means the text of every image in the folder you open.
+
+LIMITS
+- Clear printed text works best. Handwriting, stylised lettering and vertical manga text are
+  often misread.
+- In a speech bubble only the letters are cleared, and the English is wrapped and made smaller
+  to stay inside the bubble's shape.
+- It opens JPEG, PNG, GIF, BMP and TIFF, and WebP, HEIC or AVIF when the Windows extension for
+  it is installed. Images in subfolders are not included.
+
+IF SOMETHING DOES NOT WORK
+Press Windows+R and run MagTrad.exe with --check after its path. It tests reading and
+translating separately, and shows which part fails.
+
+The fonts are Comic Neue, Bangers, Patrick Hand and Crimson Text, used under the SIL Open Font
+License, and Luckiest Guy and Permanent Marker, used under the Apache License 2.0. The licences are
+in OFL-ComicNeue.txt and in the folder "fonts". Keep that folder beside MagTrad.exe.
+The folder "licences" has those of the model that fills in drawings (LaMa), ONNX Runtime and DirectML.

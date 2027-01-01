@@ -1,0 +1,32 @@
+# Android signing key and its password: never commit these
+signing/
+*.jks
+*.keystore
+signing.properties
+local.properties
+
+# Programs and libraries: built from source (PROJECT-LOG.md, section 5)
+*.exe
+*.exe.config
+*.dll
+*.apk
+*.aab
+
+# Fill-in model, 106 MB: kept beside the program, see PROJECT-LOG.md, section 5
+/model/
+
+# Build output and editor files
+bin/
+obj/
+build/
+.gradle/
+.kotlin/
+.vs/
+.idea/
+*.iml
+*.user
+__pycache__/
+
+# Results saved by the app
+MagTrad data/
+Image Translate data/

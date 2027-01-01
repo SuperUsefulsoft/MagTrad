@@ -1,0 +1,21 @@
+{app} is made by {developer}. For questions about privacy, write to {contact}.
+
+Last changed: January 1, 2027
+
+What stays on your device
+Your images, the text read in them, the translations, the addresses of websites that you opened in the app, website cookies and your settings are kept on your device only. Images are read on the device and are never uploaded. The developer receives none of this. The app has no account, no advertisements and no tracking by the developer.
+
+What is sent, and to whom
+- Google ML Kit reads the text and, unless you choose another service, translates it on the device. ML Kit sends Google technical figures for diagnostics and usage statistics: device model and system version, the app's name and version, an installation ID that is not meant to identify you, the languages used, speed, sizes and error codes. It does not send your images or text. Language files are downloaded from Google. Google's privacy policy: https://policies.google.com/privacy
+- MyMemory, only if you choose it in Settings: the text read in your images is sent to MyMemory (Translated, mymemory.translated.net) to be translated.
+- DeepL, Google Translate or Microsoft Translator, only if you choose one of them in Settings and enter your own key: the text read in your images and your key are sent to DeepL (deepl.com), Google (Cloud Translation) or Microsoft (Azure Translator) to be translated.
+- LibreTranslate, only if you choose it in Settings and enter the address of a server: the text read in your images, and the server's API key if you enter one, are sent to that server to be translated.
+- Websites that you open in the app receive what any browser sends them, and have their own privacy policies. Searches typed in the address field go to Google Search.
+
+What the app sends goes over encrypted connections. The only exceptions are websites that do not offer encryption, and a LibreTranslate server in your own home network.
+
+Keeping and deleting
+Translations of a folder are saved in its subfolder "Image Translate data", which you can delete at any time. Settings > "Clear website data" removes visited sites, cookies and translated website images. Removing the app removes everything else that it stored. The developer holds no data about you, so there is nothing to ask for or delete there. For what Google, MyMemory, DeepL, Microsoft and the server of LibreTranslate that you use keep, see their privacy policies.
+
+Children
+The app is not directed at children. It can open any website.

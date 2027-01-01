@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "MagTrad",
+  "version": "1.2.0",
+  "description": "Translates the text in comic images on any website, with the MagTrad app on this computer.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7U6YWm9o0QpPQhsNJtyHx7GRPquZ8ZSOXo7zgQEsslmTlZ9jTm5eItdWeowSiwcF21vMDhq2IidugucNwNc5Y+XDcgV1bCmyVqGFPljtwCBRex78k92Y/lnIh5v+5gxA65KBxjM4x00SZjgxCLrLHsna2WmT5I4G+3OwMKtl96t8ud6r8jTW3WPYsNmSokRxBLLG3aWP+WkHx2dAebQyxsQnsIAJVqTBgh615oHbYeLq6hCeMXp8Oc1ljmSRrwqpdbbDFkw2MO3JfX+63qz7laxzR+wjFXz5wfKYWc6uuqlWI95Q4vRO1P9KOgCToqSD5f7MukqdSEaZMWlguAeDawIDAQAB",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "Translate the comics on this page", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "background": { "service_worker": "background.js" },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+T" } } },
+  "permissions": ["nativeMessaging", "scripting", "storage", "contextMenus", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["<all_urls>"]
+}

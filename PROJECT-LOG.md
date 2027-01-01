@@ -1,0 +1,240 @@
+# MagTrad: project log and handover
+
+Written January 1, 2027. It covers all work since December 27, 2026, and is meant to let someone continue without any other history. Dates are in UTC.
+
+## 1. Where things stand
+
+MagTrad shows images, mostly comics, with their text translated in place. There are three parts:
+
+| Part | Version | Where |
+|---|---|---|
+| Windows app | 4.4.0 | `MagTrad.exe`, source in `source` |
+| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.4.0), source in `source/browser` |
+| Android app | 1.2 (versionCode 3) | `android/MagTrad.apk`, source in `android/source` |
+
+**Most important limit:** everything was tested with drawn sample pages, on Linux and on an Android emulator. No test result from a Windows PC, a real phone or real comics has been recorded. See section 7.
+
+How to use the apps is in `README.txt` (Windows and add-on) and `android/README.md`.
+
+### Open points
+- **Git:** the repository is meant to be https://github.com/SuperUsefulsoft/MagTrad.git. When this was written, nothing had been uploaded and this folder was not a Git repository. Read section 6 first.
+- **Android key:** back up `android/source/signing` (section 6).
+- **First real tests:** the checks in section 7.
+- **Google Play:** no upload has been recorded. Steps and form answers are in section 8.
+- **Logo:** it was given as "an idea", so it may still change.
+
+## 2. What was built, and when
+
+### December 27, 2026: XnView MP companion
+- The request was an XnView plugin that reads and translates text in images. XnView plugins can only add image formats, so it became a small window, `ImageTranslate.exe`, that XnView MP opens and that follows the image being viewed.
+- Japanese and Chinese to English, with Windows text recognition and the MyMemory or DeepL service.
+
+### December 31, 2026: a standalone Windows app
+- Korean was added.
+- The translation is drawn over the original text, in a comic font (Comic Neue).
+- The program became its own image viewer: open a folder, and the mouse wheel changes images. XnView is no longer needed.
+- The whole folder is translated in the background, and results are saved in a subfolder.
+- New look: dark theme, thumbnail browser, full screen, settings window, logo and icon. The name became Comic Translator.
+- One, two or three images side by side, left to right, and a folder tree.
+- Bubbles keep their own shape: only the letters are cleared, and the translation wraps and shrinks to fit.
+- "Retry area": draw a rectangle around missed text to read it again.
+
+### January 1, 2027: Android, websites, new name, and more
+- Android app 1.0: open a folder, swipe, offline translation, retry area, side by side. Version 1.1, still named Comic Translator, added a built-in browser that translates comics on websites.
+- Add-on for Chrome and Edge that translates comic images on the page.
+- Everything was renamed to **MagTrad**, because "Comic Translator" is already used on Google Play. New logo, with its M as the icon. The Android ID became `app.magtrad`, and its version numbers started again at 1.0.
+- Signed bundle, store pictures, privacy policy and form answers for Google Play.
+- Many more languages, and three more services: Google Translate, Microsoft Translator and LibreTranslate. Android 1.1.
+- Windows: the font follows the style of the original lettering (heavy, slanted, serif, handwritten, marker).
+- Windows 4.3.0: text outside bubbles is removed, and the drawing behind it is filled in by a model on the graphics card.
+- Windows 4.4.0 and Android 1.2: long vertical text gets a vertical translation.
+
+## 3. Decisions
+
+| Subject | Decision |
+|---|---|
+| Form | A standalone app. The XnView version is no longer developed |
+| Android | An additional app, not a replacement for the Windows one |
+| Websites | Both: an add-on on Windows, a browser inside the app on Android, where Chrome was assumed not to take add-ons |
+| Default service | A free one that needs no key: MyMemory on Windows, on the device on Android |
+| Services | Same names and order in both apps: MyMemory, DeepL, Google Translate, Microsoft Translator, LibreTranslate. Android has "On this device" before them |
+| AI translation services | Left out for now. Google Play has separate rules for AI-generated content |
+| Target languages | Only those that the chosen service supports are offered |
+| Lettering | The comic font for normal speech and whenever the style is unclear. Style matching is Windows only |
+| Filling in drawings | Windows only, on by default, can be switched off. Without a usable graphics card the processor does it |
+| Subfolders | A folder is translated only once an image in it is opened, to save the daily limit |
+| Original images | Never changed. "Save" writes a copy |
+
+### The rule for vertical text, shared by both apps
+1. It only concerns text whose original runs vertically (on Android: at least 70% of its characters are in vertical lines).
+2. Translations into Chinese, Japanese and Korean always stand upright, in columns from right to left.
+3. Other languages are turned 90° clockwise, with the first line on the right. Latin letters are never stacked.
+4. Outside a bubble, other languages go vertical when the text is at least 2 times as high as wide. In a bubble they also need to come out at least 1.3 times as large as level text, or 0.75 times when the text is at least 4 times as high as wide.
+5. Outside a bubble the text stays in the original column, at most 0.6 of a character wider on each side. The column first gets longer over plain background, and only then wider.
+6. There is no setting for it.
+
+One difference: in round bubbles, Android first keeps Chinese, Japanese and Korean to about the original height. Windows uses the whole bubble.
+
+## 4. How it works
+
+### Windows app (`source`, C#, .NET Framework 4.8, Windows Forms)
+
+| Files | Job |
+|---|---|
+| `Program.cs`, `MainForm.cs` | Start, main window, `--check` |
+| `ImageCanvas.cs`, `ThumbnailGrid.cs`, `FolderTree.cs`, `FolderPicker.cs`, `ImageFolder.cs`, `Theme.cs` | Viewer, browser and look |
+| `SettingsDialog.cs`, `Settings.cs`, `WebsitesDialog.cs` | Settings and add-on set-up |
+| `WindowsOcr.cs`, `AreaReader.cs`, `TextTools.cs`, `CommonWords.cs` | Reading text, retry area, telling languages apart |
+| `Translators.cs`, `Languages.cs` | Services, languages and their codes |
+| `Overlay.cs`, `Bubble.cs`, `Lettering.cs`, `Pixels.cs` | Clearing text and drawing the translation |
+| `LetterStyle.cs`, `LetterStyleModel.cs`, `LetterFonts.cs` | Matching the lettering style. The numbers in `LetterStyleModel.cs` come from training on about 6,000 generated samples. The training script is not in this folder |
+| `ArtFill.cs`, `GraphicsCard.cs` | Filling in drawings with ONNX Runtime and DirectML |
+| `PageJob.cs`, `Page.cs`, `FolderStore.cs` | Background work and saved results |
+| `BrowserHost.cs`, `BrowserSetup.cs`, `WebImages.cs` | The link with the add-on |
+
+### Add-on
+`page.js` finds and replaces images on the page. `background.js` passes them to `BrowserHost.exe`, which reads, translates and redraws them with the Windows app's own code and settings.
+
+### Android app (`android/source`, Kotlin)
+- `core`: bubbles, lettering and reading of columns, in plain Kotlin with tests.
+- `app`: screens, folders, websites (`assets/page.js`), Google ML Kit for reading and offline translation, and the online services.
+- Android 9 or newer (minSdk 28, targetSdk 36).
+
+### Names that are old on purpose
+Changing these would lose settings or break an add-on that is already set up:
+- `%AppData%\ImageTranslate` (settings) and `%LocalAppData%\ImageTranslate` (website results and add-on link).
+- The add-on's host name, `app.comictranslator.host`.
+- The Kotlin package, `app.comictranslator`.
+- `Image Translate data`, the results folder that Android uses, and that Windows keeps using where it exists. Windows creates `MagTrad data` elsewhere.
+
+The add-on's ID follows from `key` in its `manifest.json`, and `BrowserSetup.cs` holds the same ID. They must match, or the browser refuses to start the host. The private key for that ID was not kept, so a store version would get another ID, which then has to go into `BrowserSetup.cs`.
+
+## 5. How to build
+
+### Windows app and add-on host
+Needs a .NET SDK. Checked on January 1, 2027, with SDK 8.0 on Linux: both projects build without errors or warnings.
+
+    cd source
+    dotnet build ImageTranslate.csproj -c Release -o ../build/app
+    dotnet build browser/BrowserHost.csproj -c Release -o ../build/host
+
+`../build` is only an example. Close MagTrad first, then copy these over the ones in this folder:
+- from `build/app`: `MagTrad.exe`, its `.config`, the `.dll` files and `fonts`
+- from `build/host`: `BrowserHost.exe` and its `.config`
+
+These are not made by the build and have to stay beside the program: `model`, `browser add-on`, `licences`, `Add languages.cmd` and `README.txt`. A build on Linux also leaves out `DirectML.dll`. It comes from the NuGet package Microsoft.AI.DirectML, `bin/x64-win`.
+
+Raise the version in both `.csproj` files. The add-on has its own in `manifest.json`. After changing the add-on, click the reload arrow on its card on the browser's extensions page.
+
+### The model for filling in drawings
+Only needed when the model changes; the finished one is in `model`.
+1. Get `lama_large_512px.ckpt` from huggingface.co/dreMaz/AnimeMangaInpainting (MIT by its page; LaMa itself is Apache 2.0).
+2. Run `python source/tools/make-fill-model.py lama_large_512px.ckpt fill.onnx`. It needs torch, numpy, onnx, onnxscript and onnxruntime.
+3. Put it in `model`, whole as `fill.onnx.0` or cut into parts `fill.onnx.0`, `fill.onnx.1` and so on. The app joins them in order. The current parts are 24 MiB each.
+
+DirectML fails on matrix multiplication with 5 dimensions (onnxruntime issue 33549). The script therefore rewrites LaMa's Fourier steps with at most 4, and ordinary LaMa exports may fail on the graphics card.
+
+### Android app
+Needs JDK 17 or newer and the Android SDK, platform 36. The project has no Gradle wrapper, so open `android/source` in Android Studio, or install Gradle 8.13 or a later 8.x version. It was not rebuilt for this log.
+
+    cd android/source
+    gradle :core:test
+    gradle :app:assembleRelease    # APKs in app/build/outputs/apk/release
+    gradle :app:bundleRelease      # the .aab for Google Play
+
+- Name, ID, developer name and contact address are in `gradle.properties`. The last two are empty, and the privacy policy then refers to the Google Play page.
+- Raise `versionCode` in `app/build.gradle.kts` for every upload.
+- Without the `signing` folder the app is built but not signed.
+
+## 6. Before putting this folder in Git
+
+**The Android signing key must never go into Git.** It is in `android/source/signing`: `comic-translator.jks` and `signing.properties`, which holds its password.
+- **Back up the whole folder** somewhere safe and private. Android refuses an update signed with another key, so losing it means that installed apps can't be updated.
+- `android/source/.gitignore` already leaves the folder out when you use Git itself. Dragging files onto the GitHub website ignores that file, so leave the folder out by hand there.
+- If the key is ever published, deleting it in a later commit is not enough, because it stays in the history.
+
+Suggested upload: `source`, `browser add-on`, `android/source` without `signing`, `android/play`, `licences`, `fonts`, the README files, `Add languages.cmd` and this log. The `.exe`, `.dll` and `.apk` files can be built again, so they fit better as a GitHub release. The `model` folder is 106 MB in five parts, each below GitHub's limit of 100 MB per file.
+
+`MagTrad.aab` (version 1.2, 42 MB) was too large to copy here automatically. Download it separately, or build it again with the key.
+
+Old files that are no longer used: `android/ComicTranslator.apk` and `android/ComicTranslator-32bit.apk`.
+
+## 7. Limits and untested parts
+
+### Not tested yet
+- **Windows:** text recognition, the folder picker, the folder tree, the fonts and the look on a real PC. Tests used stand-ins under Mono on Linux, with Tesseract in place of Windows text recognition for some of them.
+- **Graphics card:** DirectML has not been tried. The target was an RTX 5080, and only the processor path was tested.
+- **Add-on:** tested in Chromium on Linux with a small test site. Not in Edge, on Windows or on real comic sites.
+- **Android:** only an emulator. Not a real phone, a real comic or a real comic site.
+- **Online services:** only pretend servers. No real key for DeepL, Google, Microsoft or LibreTranslate was tried.
+
+### First checks to do
+1. Press Windows+R and run `"C:\Git\Image Translate\MagTrad.exe" --check`. It tests reading, translating and the graphics card separately.
+2. Open a small folder of real comics on Windows, with both bubbles and text on drawings.
+3. Load the add-on and open a real comic page.
+4. Install `android/MagTrad.apk` on a phone.
+
+### Known limits
+- Handwriting, stylised lettering and sound effects on drawings are often misread or missed.
+- Windows reads 31 languages, but not Thai, Hindi, Hebrew or Vietnamese. Android reads Japanese, Chinese, Korean, Hindi, Marathi, Nepali and about 30 languages in Latin letters, but not Russian, Greek, Arabic, Hebrew or Thai.
+- Filled-in drawings are a guess, and can be smudged or show stray marks.
+- Style matching is cautious: about half the handwritten and brush samples, and 3 in 10 serif ones, still got the comic font.
+- MyMemory allows about 5,000 characters a day, which one folder can use up. With an e-mail address, a setting on Windows only, it allows about 50,000.
+- Some websites protect their images. On Android, images set as a page background are not translated, and a bubble cut across two images is read as two halves.
+- The add-on is not in a store. Developer mode has to stay on in the browser, or it stops.
+- `MagTrad.exe` is not signed, so Windows may warn about it.
+
+### Tests
+`android/source/core` has 10 tests in `CoreTest.kt`. The Windows app had 172 automatic checks at version 4.3.0, but **they are not in this folder**, so new ones have to be written.
+
+### Idea not done yet
+"Retry area" reads vertical text much better than the first reading on Windows did in tests. The same method could be used when a page is first read there.
+
+## 8. Google Play
+
+### Files
+
+| Where in Play Console | File |
+|---|---|
+| App bundles | `MagTrad.aab` (section 6) |
+| App icon | `android/play/icon-512.png` |
+| Feature graphic | `android/play/feature-graphic-1024x500.png` |
+| Phone screenshots | At least 2, still to be taken on a phone |
+| Privacy policy | The web address of `android/play/privacy-policy.html`, still to be put online |
+
+### Steps
+1. Try the app on a real phone.
+2. Search for MagTrad on Google Play and in trademark registers. Only a web search was done, and the closest name found was MagTrack.
+3. Put the privacy policy on a public web page.
+4. Create the developer account (US$25 once). Google shows a personal account's legal name, country and developer e-mail publicly, and the full address too if the app makes money.
+5. Start with internal testing. A new personal account then needs a closed test with at least 12 testers for 14 days in a row before it can publish to everyone.
+
+The ID `app.magtrad` can never change after the first upload.
+
+### Suggested form answers, for version 1.2
+
+| Form | Answer |
+|---|---|
+| App access | Everything works without signing in |
+| Ads, advertising ID | None |
+| Target audience | 18 and over, because the app opens any website |
+| Content rating | Utility or other. Yes to unrestricted internet access or being a browser |
+| News, health, financial, government | No |
+| Photo and video permissions | Not used |
+| Data safety: device or other IDs | Collected, required, not shared. Google ML Kit sends an installation ID |
+| Data safety: diagnostics | Collected, required, not shared. Google ML Kit sends device model, speed and error codes |
+| Data safety: other user-generated content | Collected, optional, not shared. The text in images goes to an online service only if the person chooses one |
+| Encrypted in transit | Yes |
+| Way to ask for deletion | No, the developer holds no data |
+
+Google's rules were checked on January 1, 2027, so check them again before you submit.
+
+**Largest risk of rejection: copyright.** Use screenshots only of pages that you drew or have permission for, and do not name manga titles or scan sites. Google also asks for a credit next to its translations; the app has "Powered by Google Translate" and the disclaimer in Settings.
+
+## 9. Useful facts for development
+
+- **Copying to the PC** was limited to 25 MB per file, which is why the model is in parts and the APKs are compressed.
+- **Fonts under Mono on Linux:** fonts loaded from a file draw as boxes or nothing. Install them in `~/.fonts` for tests. It is not a fault in the app.
+- **Language detection on Android:** Google's Chinese reader sees a few Chinese characters in Hindi text, so a few characters do not prove that a page is Chinese.
+- **Free amounts of the services,** as read on January 1, 2027: Google Translate 500,000 characters a month, then US$20 per million. Microsoft Translator 2 million a month on plan F0.
+- **Licences:** Comic Neue, Bangers, Patrick Hand and Crimson Text are under the SIL Open Font License. Luckiest Guy and Permanent Marker are under Apache 2.0. The texts are in `OFL-ComicNeue.txt`, `fonts` and `licences`. Keep them with the app.
