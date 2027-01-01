@@ -19,7 +19,7 @@ namespace ImageTranslate
         static readonly object Gate = new object();
 
         public sealed class SavedLine { public string Text { get; set; } public double[] Box { get; set; } }
-        public sealed class SavedBlock { public string Text { get; set; } public List<SavedLine> Lines { get; set; } }
+        public sealed class SavedBlock { public string Text { get; set; } public List<SavedLine> Lines { get; set; } public bool Effect { get; set; } }
         public sealed class SavedImage
         {
             public int Format { get; set; }
@@ -65,7 +65,7 @@ namespace ImageTranslate
 
         public static List<SavedBlock> ToSaved(IEnumerable<TextBlock> blocks) => blocks.Select(b => new SavedBlock
         {
-            Text = b.Text,
+            Text = b.Text, Effect = b.Effect,
             Lines = b.Lines.Select(l => new SavedLine { Text = l.Text, Box = new[] { l.Left, l.Top, l.Right, l.Bottom } }).ToList()
         }).ToList();
 
@@ -79,7 +79,7 @@ namespace ImageTranslate
 
         public static List<TextBlock> Blocks(SavedImage saved) => saved.Blocks.Select(b =>
         {
-            var block = new TextBlock { Text = b.Text };
+            var block = new TextBlock { Text = b.Text, Effect = b.Effect };
             block.Lines.AddRange(b.Lines.Select(l => new TextLine { Text = l.Text, Left = l.Box[0], Top = l.Box[1], Right = l.Box[2], Bottom = l.Box[3] }));
             return block;
         }).ToList();

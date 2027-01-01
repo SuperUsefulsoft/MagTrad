@@ -39,6 +39,9 @@ namespace ImageTranslate
         public async Task<byte[]> TranslateAsync(byte[] image, Settings settings, bool always, CancellationToken cancel)
         {
             string readWith = settings.OcrLanguage ?? "Automatic: " + string.Join(",", _ocr.Languages().Select(l => l.Tag).OrderBy(t => t));
+            var effects = LocalAi.For(settings);
+            string plainReadWith = readWith;
+            if (effects != null) readWith += ", effects: " + effects.Id;
             string translatedWith = settings.Service + " " + settings.Target;
             string file = FileFor(image);
             var saved = Load(file, readWith);
@@ -46,16 +49,18 @@ namespace ImageTranslate
             if (saved == null)
             {
                 reading = await _ocr.ReadAsync(image, settings.OcrLanguage, i => { }, cancel).ConfigureAwait(false);
+                if (effects != null) await SoundEffects.AddAsync(reading, effects, cancel).ConfigureAwait(false);
+                if (reading.EffectsProblem != null) readWith = plainReadWith; // looked for again the next time
                 saved = new FolderStore.SavedImage { Format = 1, ReadWith = readWith, Language = reading.Language, Blocks = FolderStore.ToSaved(reading.Blocks), Translations = new Dictionary<string, List<string>>() };
                 Save(file, saved);
             }
             else reading = new OcrOutput { Language = saved.Language, Blocks = FolderStore.Blocks(saved) };
-            if (reading.Blocks.Count == 0 || !always && settings.OcrLanguage == null && !TextTools.HasOwnScript(reading.Language ?? "")) return null;
+            if (reading.Blocks.Count == 0 || !always && settings.OcrLanguage == null && !TextTools.HasOwnScript(reading.Language ?? "") && !reading.Blocks.Any(b => b.Effect && b.Text.Any(c => TextTools.IsCjk(c) || TextTools.IsHangul(c)))) return null;
 
             var translated = FolderStore.Translation(saved, translatedWith);
             if (translated == null)
             {
-                translated = await _makeTranslator(settings).TranslateAsync(reading.Blocks.Select(b => b.Text).ToList(), reading.Language, TargetLanguage.For(settings.Target), cancel).ConfigureAwait(false);
+                translated = await SoundEffects.TranslateAsync(reading.Blocks.Select(b => b.Text).ToList(), reading.Blocks.Select(b => b.Effect).ToList(), reading.Language, TargetLanguage.For(settings.Target), _makeTranslator(settings), effects, null, cancel).ConfigureAwait(false);
                 saved.Translations[translatedWith] = translated;
                 Save(file, saved);
             }

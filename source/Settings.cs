@@ -24,6 +24,10 @@ namespace ImageTranslate
         public bool Capitals { get; set; } = true;
         /// <summary>Fill in the drawing behind text outside bubbles, where the model for it is installed.</summary>
         public bool FillArt { get; set; } = true;
+        /// <summary>Read sound effects with a model in LM Studio on this computer.</summary>
+        public bool Effects { get; set; }
+        public string EffectsModel { get; set; }         // null means automatic
+        public string EffectsAddress { get; set; } = LocalAi.DefaultAddress;
         /// <summary>Letter the translation in the style of the original text.</summary>
         public bool MatchStyle { get; set; } = true;
         /// <summary>How many images are shown next to each other: 1, 2 or 3.</summary>

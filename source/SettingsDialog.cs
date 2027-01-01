@@ -9,14 +9,14 @@ namespace ImageTranslate
     public sealed class SettingsDialog : Form
     {
         readonly TableLayoutPanel _rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(Theme.S(20), Theme.S(14), Theme.S(20), 0) };
-        readonly ComboBox _from = Combo(), _to = Combo(), _service = Combo(), _sideBySide = Combo();
+        readonly ComboBox _from = Combo(), _to = Combo(), _service = Combo(), _sideBySide = Combo(), _effectsModel = Combo();
         readonly TextBox _key = Input(), _region = Input(), _address = Input();
         readonly Label _keyName = Caption(), _regionName = Caption(), _addressName = Caption();
         readonly Label _about = new Label { ForeColor = Theme.Dim, AutoSize = true, MaximumSize = new Size(Theme.S(425), 0), MinimumSize = new Size(0, Theme.S(52)), Margin = new Padding(3, Theme.S(4), 3, Theme.S(10)) };
         /// <summary>What was typed for each service, so that looking at another one loses nothing.</summary>
         readonly Dictionary<string, string> _keys = new Dictionary<string, string>();
         string _shown;
-        readonly CheckBox _whole = Check("Translate the whole folder in the background"), _capitals = Check("Lettering in capitals"), _match = Check("Match the style of the original lettering"), _fill = Check("Fill in the drawing behind text outside bubbles (graphics card)"), _top = Check("Keep the window on top");
+        readonly CheckBox _whole = Check("Translate the whole folder in the background"), _capitals = Check("Lettering in capitals"), _match = Check("Match the style of the original lettering"), _fill = Check("Fill in the drawing behind text outside bubbles (graphics card)"), _effects = Check("Read sound effects drawn in the picture (local AI in LM Studio)"), _top = Check("Keep the window on top");
 
         static ComboBox Combo() => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat, BackColor = Theme.Card, ForeColor = Theme.Text };
         static TextBox Input() => new TextBox { Dock = DockStyle.Fill, BackColor = Theme.Card, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
@@ -31,7 +31,7 @@ namespace ImageTranslate
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(Theme.S(470), Theme.S(570));
+            ClientSize = new Size(Theme.S(470), Theme.S(645));
             Theme.DarkTitle(this);
 
             _from.Items.Add(new OcrLanguage { Tag = null, Name = "Automatic" });
@@ -65,8 +65,27 @@ namespace ImageTranslate
             Wide(_whole);
             Wide(_match);
             Wide(_fill);
+            Wide(_effects);
+            Row("Model for these", _effectsModel);
             Wide(_capitals);
             Wide(_top);
+            _effects.Checked = _effectsModel.Enabled = settings.Effects;
+            _effects.CheckedChanged += (x, e) => _effectsModel.Enabled = _effects.Checked;
+            _effectsModel.Items.Add("Automatic");
+            if (!string.IsNullOrEmpty(settings.EffectsModel)) _effectsModel.Items.Add(settings.EffectsModel);
+            _effectsModel.SelectedIndex = _effectsModel.Items.Count - 1;
+            Shown += async (x, e) =>
+            {
+                // The list is only there while LM Studio runs. Without it, the choice stays as it is.
+                try
+                {
+                    LocalAi.TryAgain();
+                    var models = await new LocalAi(settings.EffectsAddress, null).ModelsAsync(System.Threading.CancellationToken.None);
+                    if (!IsDisposed) _effectsModel.Items.AddRange(models.Where(m => !_effectsModel.Items.Contains(m)).ToArray());
+                }
+                catch (EffectsException) { }
+                finally { LocalAi.TryAgain(); }
+            };
             _service.SelectedIndexChanged += (x, e) => ShowService(((TargetLanguage)_to.SelectedItem).Code);
             ShowService(settings.Target);
 
@@ -82,6 +101,7 @@ namespace ImageTranslate
                 foreach (var key in _keys) if (key.Value.Trim() != settings.GetKey(key.Key)) settings.SetKey(key.Key, key.Value);
                 settings.MicrosoftRegion = _region.Text.Trim(); settings.LibreAddress = _address.Text.Trim();
                 settings.WholeFolder = _whole.Checked; settings.Capitals = _capitals.Checked; settings.MatchStyle = _match.Checked; if (_fill.Enabled) settings.FillArt = _fill.Checked; settings.KeepOnTop = _top.Checked;
+                settings.Effects = _effects.Checked; settings.EffectsModel = _effectsModel.SelectedIndex <= 0 ? null : (string)_effectsModel.SelectedItem;
                 DialogResult = DialogResult.OK;
             };
             cancel.Click += (s, e) => DialogResult = DialogResult.Cancel;
@@ -119,7 +139,7 @@ namespace ImageTranslate
         protected override bool ProcessCmdKey(ref Message msg, Keys key)
         {
             if (key == Keys.Escape) { DialogResult = DialogResult.Cancel; return true; }
-            if (key == Keys.Enter && !new[] { _from, _to, _service, _sideBySide }.Any(c => c.DroppedDown)) { _save.PerformClick(); return true; }
+            if (key == Keys.Enter && !new[] { _from, _to, _service, _sideBySide, _effectsModel }.Any(c => c.DroppedDown)) { _save.PerformClick(); return true; }
             return base.ProcessCmdKey(ref msg, key);
         }
 

@@ -54,7 +54,7 @@ namespace ImageTranslate
                 if (kept(i)) return;
                 bubbles[i] = Bubble.Find(pixels, blocks, boxes, i);
                 // A light outline around letters, or the letters themselves, can pass for a plain background. The model does better there.
-                if (fill != null && bubbles[i] != null && !bubbles[i].Closed && !bubbles[i].IsPlainAround(blocks[i])) bubbles[i] = null;
+                if (fill != null && bubbles[i] != null && (!bubbles[i].Closed || blocks[i].Effect) && !bubbles[i].IsPlainAround(blocks[i])) bubbles[i] = null;
                 // On a drawing, lines of the drawing would be measured as well.
                 if (match && bubbles[i] != null) styles[i] = StyleIn(pixels, blocks[i], bubbles[i], pixels.Ink(boxes[i], bubbles[i].Back));
             });
@@ -78,6 +78,8 @@ namespace ImageTranslate
                 // The graphics card can be taken away at any time, such as by an update of its driver. The rest then gets plain patches.
                 catch (Exception e) when (!(e is OutOfMemoryException)) { System.Diagnostics.Trace.WriteLine(e); }
             }
+            // Sound effects are always heavy and leaning, as they are in most comics.
+            for (int i = 0; i < blocks.Count; i++) if (blocks[i].Effect) styles[i] = new LetterStyle { Kind = LetterKind.Heavy, Bold = true, Lean = 0.18f };
             pixels.Commit(result);
 
             using (var g = Graphics.FromImage(result))
@@ -129,7 +131,7 @@ namespace ImageTranslate
                         var fitted = upright || blocks[i].IsColumn ? FitColumn(g, null, font, text, boxes[i], largest, smallest, whole, boxes.Where((b, n) => n != i).ToArray()) : null;
                         if (fitted == null)
                         {
-                            var room = Rectangle.Intersect(Rectangle.Round(Grow(g, format, text, boxes[i], Math.Max(smallest, largest * 0.7f), whole, boxes.Where((b, n) => n != i).ToArray(), 16, b => true)), new Rectangle(0, 0, result.Width, result.Height));
+                            var room = Rectangle.Intersect(Rectangle.Round(blocks[i].Effect ? boxes[i] : Grow(g, format, text, boxes[i], Math.Max(smallest, largest * 0.7f), whole, boxes.Where((b, n) => n != i).ToArray(), 16, b => true)), new Rectangle(0, 0, result.Width, result.Height));
                             var space = Enumerable.Repeat(true, room.Width * room.Height).ToArray();
                             fitted = Fit(g, new Bubble { Window = room, Shape = space }, font, text, boxes[i], largest, smallest);
                         }

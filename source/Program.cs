@@ -127,6 +127,29 @@ namespace ImageTranslate
                     card.Fill(new float[ArtFill.Size * ArtFill.Size * 3], new bool[ArtFill.Size * ArtFill.Size]);
                     return Task.FromResult("Runs on " + GraphicsCard.Device + ", " + clock.ElapsedMilliseconds + " ms for one piece of text." + (GraphicsCard.Problem == null ? "" : " " + GraphicsCard.Problem));
                 });
+                await step("Reading a sound effect with local AI in LM Studio", async () =>
+                {
+                    var settings = Settings.Load();
+                    if (!settings.Effects) return "Switched off in Settings.";
+                    var ai = new LocalAi(settings.EffectsAddress, settings.EffectsModel);
+                    using (var bitmap = new Bitmap(800, 600))
+                    using (var stream = new MemoryStream())
+                    {
+                        using (var g = Graphics.FromImage(bitmap))
+                        using (var font = new Font("Impact", 110f))
+                        {
+                            g.Clear(Color.White);
+                            for (int i = 0; i < 60; i++) g.DrawLine(Pens.Gray, 400, 300, (float)(400 + 600 * Math.Cos(i / 9.55)), (float)(300 + 600 * Math.Sin(i / 9.55)));
+                            g.RotateTransform(-10);
+                            g.DrawString("BOOM!", font, Brushes.Black, 90, 250);
+                        }
+                        bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                        string model = await ai.ModelAsync(none);
+                        var clock = System.Diagnostics.Stopwatch.StartNew();
+                        var found = await ai.FindAsync(stream.ToArray(), none);
+                        return (found.Count == 0 ? "FAILED: found nothing" : "Read " + string.Join(" / ", found.Select(f => f.Text))) + " with " + model + ", " + clock.ElapsedMilliseconds + " ms.";
+                    }
+                });
                 box.AppendText("Done.");
             };
             Application.Run(form);

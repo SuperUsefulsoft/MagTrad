@@ -82,6 +82,19 @@ TEXT OUTSIDE BUBBLES
 - To see which card is used and how fast it is, run MagTrad.exe with --check after its path.
 - It needs the folder "model" and the .dll files beside MagTrad.exe.
 
+SOUND EFFECTS
+- Words like BOOM that are drawn into the picture are mostly missed by Windows. An AI model on your own
+  graphics card can find, read and translate them. Nothing is sent over the internet for this.
+- It needs LM Studio (lmstudio.ai), which is free, with a model that can see images, such as Qwen3-VL 8B.
+  That takes about 8 GB of graphics memory. Other kinds of models may put the effects in the wrong place.
+- Tick "Read sound effects drawn in the picture" in Settings. If LM Studio is not running, a yellow bar
+  says so, and "Start it" starts it. Until then, pages are translated without their sound effects.
+- It adds a few seconds to each page, and a little more for the first one. LM Studio frees the memory
+  again after 10 minutes without use.
+- Folders that were translated before only get their sound effects added. Nothing else is sent again.
+- If one is missed, use "Retry area" on it. English sound effects stay as they are when you translate to
+  English. Very distorted ones can still be misread.
+
 LANGUAGES
 - "Language in images": Automatic tries every language that Windows can read on this computer, and
   keeps the best result. If it picks the wrong one, or is slow, choose the language yourself.
@@ -128,7 +141,7 @@ Images stay on your computer. The text found in them is sent to the translation 
 
 LIMITS
 - Clear printed text works best. Handwriting, stylised lettering and vertical manga text are
-  often misread.
+  often misread. For sound effects, see above.
 - In a speech bubble only the letters are cleared, and the English is wrapped and made smaller
   to stay inside the bubble's shape.
 - It opens JPEG, PNG, GIF, BMP and TIFF, and WebP, HEIC or AVIF when the Windows extension for

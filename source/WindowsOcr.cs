@@ -20,6 +20,8 @@ namespace ImageTranslate
         public List<TextBlock> Blocks = new List<TextBlock>();
         /// <summary>The image as it was read, as a JPEG. The positions of the blocks are in its pixels.</summary>
         public byte[] Image;
+        /// <summary>Why sound effects are missing from a reading that should have them, or null.</summary>
+        public string EffectsProblem;
     }
 
     public sealed class OcrLanguage

@@ -26,13 +26,17 @@ namespace ImageTranslate
         public readonly Task<OcrOutput> Reading;
         public readonly Task<List<string>> Translation;
 
+        /// <param name="effects">Reads sound effects, or null to leave them out.</param>
+        /// <param name="plainReadWith">What a reading without sound effects is saved under. It is used where the one with them is not there yet.</param>
         /// <param name="pause">Time to wait before anything is sent, so that images only passed by are not translated.</param>
-        public PageJob(string key, string path, string language, string readWith, TargetLanguage target, string translatedWith, IOcr ocr, ITranslator translator, TimeSpan pause)
+        public PageJob(string key, string path, string language, string readWith, TargetLanguage target, string translatedWith, IOcr ocr, ITranslator translator, TimeSpan pause, IEffectReader effects = null, string plainReadWith = null)
         {
             Key = key; Path = path;
             var cancel = _cancel.Token;
             var clock = Stopwatch.StartNew();
             List<string> savedTranslation = null;
+            Dictionary<string, string> known = null;
+            string saveAs = readWith;
             Reading = Task.Run(async () =>
             {
                 try
@@ -47,8 +51,22 @@ namespace ImageTranslate
                         _image.TrySetResult(picture);
                         return new OcrOutput { Image = picture, Language = saved.Language, Blocks = FolderStore.Blocks(saved) };
                     }
-                    var reading = await ocr.ReadAsync(bytes, language, image => _image.TrySetResult(image), cancel).ConfigureAwait(false);
-                    SaveError = FolderStore.Save(path, readWith, reading, null, null);
+                    OcrOutput reading;
+                    var plain = effects == null ? null : FolderStore.Load(path, plainReadWith);
+                    if (plain != null)
+                    {
+                        // Only the sound effects are still missing. The rest need not be read or sent again.
+                        var translated = FolderStore.Translation(plain, translatedWith);
+                        if (translated != null) known = plain.Blocks.Zip(translated, (b, t) => new { b.Text, Translation = t }).GroupBy(b => b.Text).ToDictionary(g => g.Key, g => g.First().Translation);
+                        var picture = await ocr.LoadAsync(bytes, cancel).ConfigureAwait(false);
+                        _image.TrySetResult(picture);
+                        reading = new OcrOutput { Image = picture, Language = plain.Language, Blocks = FolderStore.Blocks(plain) };
+                    }
+                    else reading = await ocr.ReadAsync(bytes, language, image => _image.TrySetResult(image), cancel).ConfigureAwait(false);
+                    if (effects != null) await SoundEffects.AddAsync(reading, effects, cancel).ConfigureAwait(false);
+                    // Without the sound effects it is saved as such, so that they are added later.
+                    if (reading.EffectsProblem != null) saveAs = plainReadWith;
+                    SaveError = FolderStore.Save(path, saveAs, reading, null, null);
                     return reading;
                 }
                 catch (OperationCanceledException) { _image.TrySetCanceled(); throw; }
@@ -61,8 +79,8 @@ namespace ImageTranslate
                 if (savedTranslation != null) return savedTranslation;
                 var left = pause - clock.Elapsed;
                 if (left > TimeSpan.Zero) await Task.Delay(left, cancel).ConfigureAwait(false);
-                var translated = await translator.TranslateAsync(reading.Blocks.Select(b => b.Text).ToList(), reading.Language, target, cancel).ConfigureAwait(false);
-                SaveError = FolderStore.Save(path, readWith, reading, translatedWith, translated);
+                var translated = await SoundEffects.TranslateAsync(reading.Blocks.Select(b => b.Text).ToList(), reading.Blocks.Select(b => b.Effect).ToList(), reading.Language, target, translator, effects, known, cancel).ConfigureAwait(false);
+                SaveError = FolderStore.Save(path, saveAs, reading, translatedWith, translated);
                 return translated;
             });
             // Failures of a page nobody waits for any more need no attention.

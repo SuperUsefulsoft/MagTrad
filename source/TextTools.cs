@@ -20,6 +20,8 @@ namespace ImageTranslate
     public sealed class TextBlock
     {
         public string Text;
+        /// <summary>A sound effect that is drawn into the picture, such as BOOM.</summary>
+        public bool Effect;
         public readonly List<TextLine> Lines = new List<TextLine>();
         public double Left => Lines.Min(l => l.Left);
         public double Top => Lines.Min(l => l.Top);
