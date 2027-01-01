@@ -27,6 +27,9 @@ build/
 *.user
 __pycache__/
 
+# Set aside by an update until the next start
+*.magtrad-old
+
 # Results saved by the app
 MagTrad data/
 Image Translate data/

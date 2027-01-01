@@ -20,7 +20,7 @@ namespace ImageTranslate
         readonly Dictionary<string, string> _keys = new Dictionary<string, string>();
         string _shown, _secondShown;
         const string NoSecond = "Nothing, show the message";
-        readonly CheckBox _whole = Check("Translate the whole folder in the background"), _capitals = Check("Lettering in capitals"), _match = Check("Match the style of the original lettering"), _fill = Check("Fill in the drawing behind text outside bubbles (graphics card)"), _effects = Check("Read sound effects drawn in the picture (local AI in LM Studio)"), _paint = Check("Paint sound effects with Ideogram (ComfyUI, slow)"), _top = Check("Keep the window on top"), _reword = Check("Improve the wording to suit the picture (local AI in LM Studio)");
+        readonly CheckBox _whole = Check("Translate the whole folder in the background"), _capitals = Check("Lettering in capitals"), _match = Check("Match the style of the original lettering"), _fill = Check("Fill in the drawing behind text outside bubbles (graphics card)"), _effects = Check("Read sound effects drawn in the picture (local AI in LM Studio)"), _paint = Check("Paint sound effects with Ideogram (ComfyUI, slow)"), _top = Check("Keep the window on top"), _updates = Check("Look for a new version once a day"), _reword = Check("Improve the wording to suit the picture (local AI in LM Studio)");
 
         static ComboBox Combo() => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat, BackColor = Theme.Card, ForeColor = Theme.Text };
         static TextBox Input() => new TextBox { Dock = DockStyle.Fill, BackColor = Theme.Card, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
@@ -36,7 +36,7 @@ namespace ImageTranslate
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(Theme.S(470), Theme.S(847));
+            ClientSize = new Size(Theme.S(470), Theme.S(878));
             Theme.DarkTitle(this);
 
             _from.Items.Add(new OcrLanguage { Tag = null, Name = "Automatic" });
@@ -90,6 +90,8 @@ namespace ImageTranslate
             Row("Model for these", _effectsModel);
             Wide(_capitals);
             Wide(_top);
+            Wide(_updates);
+            _updates.Checked = settings.CheckUpdates;
             _effects.Checked = settings.Effects; _reword.Checked = settings.Reword;
             string cannot = Painter.Missing();
             if (cannot != null) _paint.Text = "Paint sound effects with Ideogram: " + (cannot.StartsWith("ComfyUI Desktop") ? "needs ComfyUI Desktop" : "a model is missing in ComfyUI");
@@ -137,15 +139,43 @@ namespace ImageTranslate
                 foreach (var key in _keys) if (key.Value.Trim() != settings.GetKey(key.Key)) settings.SetKey(key.Key, key.Value);
                 settings.MicrosoftRegion = _region.Text.Trim(); settings.LibreAddress = _where.SelectedIndex == Here ? LocalLibre.Address : _where.SelectedIndex == Website ? LibreTranslator.Website : _address.Text.Trim();
                 settings.WholeFolder = _whole.Checked; settings.Capitals = _capitals.Checked; settings.MatchStyle = _match.Checked; if (_fill.Enabled) settings.FillArt = _fill.Checked; settings.KeepOnTop = _top.Checked;
-                settings.Effects = _effects.Checked; settings.Reword = _reword.Checked; settings.Paint = _paint.Checked; settings.EffectsModel = _effectsModel.SelectedIndex <= 0 ? null : (string)_effectsModel.SelectedItem;
+                settings.CheckUpdates = _updates.Checked; settings.Effects = _effects.Checked; settings.Reword = _reword.Checked; settings.Paint = _paint.Checked; settings.EffectsModel = _effectsModel.SelectedIndex <= 0 ? null : (string)_effectsModel.SelectedItem;
                 DialogResult = DialogResult.OK;
             };
             cancel.Click += (s, e) => DialogResult = DialogResult.Cancel;
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = Theme.S(56), Padding = new Padding(Theme.S(14), Theme.S(8), Theme.S(14), 0), BackColor = Theme.Bar };
             buttons.Controls.AddRange(new Control[] { ok, cancel });
+            _version.Text = "Version " + Updater.Current + ". Check for updates";
+            _version.LinkArea = new LinkArea(_version.Text.IndexOf("Check"), 100);
+            _version.LinkClicked += (x, e) => LookForUpdate();
+            var bottom = new Panel { Dock = DockStyle.Bottom, Height = buttons.Height, BackColor = Theme.Bar };
+            buttons.Dock = DockStyle.Right; buttons.AutoSize = true; buttons.WrapContents = false;
+            _version.AutoSize = false; _version.Dock = DockStyle.Fill; _version.TextAlign = ContentAlignment.MiddleLeft; _version.Padding = new Padding(Theme.S(14), 0, 0, 0); _version.ForeColor = Theme.Dim;
+            bottom.Controls.AddRange(new Control[] { _version, buttons });
             Controls.Add(_rows);
-            Controls.Add(buttons);
+            Controls.Add(bottom);
             _save = ok;
+        }
+
+        // ---- New versions ----
+
+        readonly LinkLabel _version = Link();
+        /// <summary>A newer version that the person wants to install now.</summary>
+        public Update Wanted { get; private set; }
+
+        async void LookForUpdate()
+        {
+            if (Wanted != null) { _save.PerformClick(); return; } // the window does the rest
+            Action<string, string> say = (text, link) => { _version.Text = text + link; _version.LinkArea = new LinkArea(text.Length, link.Length); };
+            say("Looking on GitHub...", "");
+            try
+            {
+                var found = await new Updater().FindAsync(Updater.Current, System.Threading.CancellationToken.None);
+                if (IsDisposed) return;
+                Wanted = found;
+                if (found == null) say("Version " + Updater.Current + " is the newest.", ""); else say("", "Save, and update to " + found.Version);
+            }
+            catch (UpdateException e) { if (!IsDisposed) say(e.Message + " ", "Try again"); }
         }
 
         readonly FlatButton _save;

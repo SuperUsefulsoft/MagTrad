@@ -134,6 +134,15 @@ LANGUAGES
 - On websites, Automatic leaves text in Latin letters alone, because pages are full of it. Choose the
   language in Settings to translate, for example, French comics there.
 
+NEW VERSIONS
+- MagTrad asks GitHub once a day whether there is a newer version. A yellow bar then offers it. Click
+  "Update": it is downloaded and checked, and MagTrad closes and opens again as the new version.
+- To look now, click "Check for updates" at the bottom of Settings. To stop the daily look, untick "Look for a
+  new version once a day". GitHub gets no images, text or settings, but sees your internet address, as any website does.
+- Your settings, saved translations and the folder "model" stay as they are.
+- MagTrad has to be in a folder that you may change yourself, so not in "Program Files".
+- After an update of the browser add-on, click the reload arrow on its card on the browser's extensions page.
+
 SAVED RESULTS
 The text, its position and the translations are saved in a subfolder called "MagTrad data"
 inside the folder you open, one small file per image. Next time they are used again and nothing is

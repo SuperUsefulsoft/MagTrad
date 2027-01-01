@@ -325,7 +325,63 @@ namespace ImageTranslate
         void OpenSettings()
         {
             using (var dialog = new SettingsDialog(_settings, _languages) { TopMost = TopMost })
-                if (dialog.ShowDialog(this) == DialogResult.OK) SettingsChanged();
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    SettingsChanged();
+                    if (dialog.Wanted != null) { _update = dialog.Wanted; InstallUpdate(); }
+                }
+        }
+
+        // ---- New versions ----
+
+        Update _update;
+        bool _updating;
+
+        /// <summary>Once a day, and without a message when it does not work.</summary>
+        public async void LookForUpdate()
+        {
+            if (!_settings.CheckUpdates || Math.Abs(DateTime.UtcNow.Ticks - _settings.LastUpdateCheck) < TimeSpan.FromHours(20).Ticks) return;
+            try { _update = await new Updater().FindAsync(Updater.Current, _closing.Token); }
+            catch (UpdateException) { return; }
+            catch (OperationCanceledException) { return; }
+            if (IsDisposed) return;
+            // One that could not be shown is looked for again at the next start.
+            if (_update == null || OfferUpdate()) { _settings.LastUpdateCheck = DateTime.UtcNow.Ticks; _settings.Save(); }
+        }
+
+        bool OfferUpdate()
+        {
+            if (_update == null || _updating || _full || _banner.Visible) return false;
+            ShowBanner("MagTrad " + _update.Version + " is available. You have " + Updater.Current + ".", "Update", InstallUpdate);
+            return true;
+        }
+
+        async void InstallUpdate()
+        {
+            if (_updating) return;
+            _updating = true;
+            var updater = new Updater();
+            try
+            {
+                ShowBanner("Downloading MagTrad " + _update.Version + "...", null, null);
+                int shown = -1;
+                var progress = new Progress<double>(part =>
+                {
+                    int now = (int)(part * 100);
+                    if (!_updating || IsDisposed || now == shown) return;
+                    shown = now; _bannerText.Text = "Downloading MagTrad " + _update.Version + "... " + now + "%";
+                });
+                await Task.Run(() => updater.InstallAsync(_update, ((IProgress<double>)progress).Report, _closing.Token));
+                if (IsDisposed) return;
+                updater.StartAgain();
+                Close();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) when (e is UpdateException || e is System.ComponentModel.Win32Exception)
+            {
+                _updating = false;
+                if (!IsDisposed) ShowBanner(e is UpdateException ? "MagTrad was not updated. " + e.Message : "MagTrad was updated. Close it and start it again.", e is UpdateException ? "Try again" : null, InstallUpdate);
+            }
         }
 
         public void SettingsChanged()
@@ -340,6 +396,7 @@ namespace ImageTranslate
             _banner.Visible = false;
             OfferLibre(null);
             WarnAboutLanguages();
+            OfferUpdate();
             if (_viewArea.Visible) ShowPage();
             WorkThroughFolder();
         }

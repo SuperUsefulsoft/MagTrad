@@ -8,8 +8,8 @@ MagTrad shows images, mostly comics, with their text translated in place. There 
 
 | Part | Version | Where |
 |---|---|---|
-| Windows app | 4.11.0 | `MagTrad.exe`, source in `source` |
-| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.11.0), source in `source/browser` |
+| Windows app | 4.12.0 | `MagTrad.exe`, source in `source` |
+| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.12.0), source in `source/browser` |
 | Android app | 1.2 (versionCode 3) | `android/MagTrad.apk`, source in `android/source` |
 
 **Most important limit:** nearly everything was tested with drawn sample pages, on Linux and on an Android emulator. On a Windows PC, `--check` passed, and sound effects were tested with drawn pages. No test on a real phone or with real comics has been recorded. See section 7.
@@ -56,6 +56,7 @@ How to use the apps is in `README.txt` (Windows and add-on) and `android/README.
 - Windows 4.9.0: a second language in the images can be chosen, such as Japanese sound effects in a Chinese comic.
 - Windows 4.10.0: the local AI can improve the wording of translations, looking at the picture.
 - Windows 4.11.0: sound effects can be painted by Ideogram 4.6, through the ComfyUI on the PC.
+- Windows 4.12.0: MagTrad looks for new versions on GitHub and can update itself.
 
 ## 3. Decisions
 
@@ -108,6 +109,7 @@ One difference: in round bubbles, Android first keeps Chinese, Japanese and Kore
 | `LetterStyle.cs`, `LetterStyleModel.cs`, `LetterFonts.cs` | Matching the lettering style. The numbers in `LetterStyleModel.cs` come from training on about 6,000 generated samples. The training script is not in this folder |
 | `SoundEffects.cs`, `LocalAi.cs` | Sound effects: joining them with other text, translating them, and talking to LM Studio |
 | `EffectLook.cs` | Measuring how a sound effect was drawn, and drawing the translation that way |
+| `Updater.cs` | Finding, checking and installing new versions from the GitHub releases |
 | `Painter.cs`, `PaintedEffect.cs` | Painting sound effects: running ComfyUI's engine, and cutting out, checking and saving what was painted |
 | `ArtFill.cs`, `GraphicsCard.cs` | Filling in drawings with ONNX Runtime and DirectML |
 | `PageJob.cs`, `Page.cs`, `FolderStore.cs` | Background work and saved results |
@@ -194,6 +196,16 @@ Needs JDK 17 or newer and the Android SDK, platform 36. The project has no Gradl
 - Raise `versionCode` in `app/build.gradle.kts` for every upload.
 - Without the `signing` folder the app is built but not signed.
 
+### Publishing a new Windows version
+Installed copies find new versions in the releases of `SuperUsefulsoft/MagTrad`. That only works while the repository is public.
+1. Raise the version in both `.csproj` files, build, and run the tests.
+2. Commit and push, then push a tag with the same version: `git tag v4.12.0` and `git push origin v4.12.0`.
+3. `.github/workflows/release.yml` then runs `release.ps1` on GitHub and publishes `MagTrad-4.12.0.zip`. It takes a few minutes, and shows under Actions.
+
+`release.ps1` can also be run here, and its zip uploaded to a release by hand. The names of the tag and the file have to be exactly like this. The zip has no `model` folder, so a new copy does not fill in drawings.
+
+`Updater` takes the latest release only when it is newer, comes from this repository and has the SHA-256 that GitHub gives. It renames the old files, as Windows allows that while they are in use, and deletes them at the next start. In a folder with `.git`, such as this one, it only replaces the `.exe`, `.dll` and `.config` files. The program is not signed, so whoever can publish in the repository can send an update to everybody: protect the GitHub account with two-step sign-in. Publish releases of the Android app as a pre-release, as they would otherwise hide the latest Windows version.
+
 ## 6. Git, and what is kept out of it
 
 **The Android signing key must never go into Git.** It is in `android/source/signing`: `comic-translator.jks` and `signing.properties`, which holds its password.
@@ -225,6 +237,7 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 - **Second language in images:** tested on January 1, 2027 with drawn Chinese pages with Japanese effects. On a plain page all 4 bubbles and 4 effects were read and translated, where Chinese alone gave 2 bubbles and no effects. On a page with warped effects Windows found a part of 1 of 3, and the local AI 2 of 3 and misread the last. Sending a text again as the second language was only tested with stand-ins. Japanese effects in kanji alone cannot be told from Chinese when reading. Not tried on real comics or in the add-on.
 - **Wording by local AI:** tested on January 1, 2027 with drawn pages in Japanese, Chinese and Korean, translated to English by LibreTranslate and reworded by Qwen3-VL 8B. Most lines got better and many wrong ones were corrected, such as "Contact Us" to "Wait a sec!". A few stayed stiff or missed the tone. It took about a quarter of a second a bubble. These pages have no people in them, so how much the picture helps is not known. Not tried with other services, other target languages, real comics or the add-on.
 - **Painted sound effects:** tested on January 1, 2027 with three drawn pages and an RTX 5080. All 11 horizontal effects were painted and spelled right, with the drawing behind them restored. It took 10 to 20 seconds each, and up to 43 for the first two. The letters can be thinner than the original ones. The reading check once took a malformed vertical word for right. In the real window, a folder of two pages, no ComfyUI, too little memory, a wrong spelling and closing while it paints were tried. Not tried: real comics, long strips, other target languages, other graphics cards and other ComfyUI versions than 0.50.0.
+- **Updating:** tested on January 1, 2027 with a pretend GitHub: a real copy of 4.12.0 updated itself to a test version while the browser link was running, and opened again. Damaged, wrong and locked files left the old version in place. Not tried: the real GitHub, and the release workflow there.
 - **LibreTranslate on this PC:** tested on January 1, 2027, in test folders: a cancelled and a complete installation (38 seconds including the first page), adding Korean, starting, stopping and translating to English. Not tried: a target language other than English, the add-on in a browser, and a PC with a slow connection. Chinese was good in 5 of 5 sentences. Japanese and Korean were often wrong: 行くぞ！ became "Contact Us" and 빨리 도망쳐! became "Getting Started!". It could not be compared with MyMemory, whose limit for that day was used up.
 
 ### First checks to do
@@ -249,7 +262,7 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 ### Tests
 `android/source/core` has 10 tests in `CoreTest.kt`.
 
-`tests` has 137 checks of the sound effects, their style, painted ones, the second service, the second language, the wording and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
+`tests` has 155 checks of updating, the sound effects, their style, painted ones, the second service, the second language, the wording and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
 
 The other 172 checks that the Windows app had at version 4.3.0 **are not in this folder**, so new ones have to be written.
 

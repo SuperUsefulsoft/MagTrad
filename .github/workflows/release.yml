@@ -1,0 +1,28 @@
+# Publishes a new version of the Windows app when a tag such as v4.12.0 is pushed.
+# Installed copies of MagTrad find it there and offer to update.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build and pack
+        shell: pwsh
+        run: ./release.ps1 -Tag $env:GITHUB_REF_NAME
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # As a draft first, so that nobody is offered a version without its file.
+        run: |
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem build/release/MagTrad-*.zip).FullName --draft --verify-tag --title "MagTrad $($env:GITHUB_REF_NAME.Substring(1))" --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          gh release edit $env:GITHUB_REF_NAME --draft=false --latest

@@ -68,7 +68,7 @@ static class Tests
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         if (args.Length == 2 && args[0] == "--libre") { LocalLibre.Folder = args[1]; RealLibre().GetAwaiter().GetResult(); Console.WriteLine(_passed + " passed, " + _failed + " failed"); return _failed == 0 ? 0 : 1; }
         if (args.Length > 0) return Pages(args).GetAwaiter().GetResult();
-        Words(); Merging(); Answers(); Looks(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult(); Second().GetAwaiter().GetResult(); Also().GetAwaiter().GetResult(); Reworded().GetAwaiter().GetResult(); PaintedParts();
+        Words(); Merging(); Answers(); Looks(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult(); Second().GetAwaiter().GetResult(); Also().GetAwaiter().GetResult(); Reworded().GetAwaiter().GetResult(); PaintedParts(); Updating().GetAwaiter().GetResult();
         Console.WriteLine(_passed + " passed, " + _failed + " failed");
         return _failed == 0 ? 0 : 1;
     }
@@ -231,6 +231,71 @@ static class Tests
         try { await ai.ModelsAsync(CancellationToken.None); } catch (EffectsException) { }
         Check("the next image does not wait", clock.ElapsedMilliseconds < 100);
         LocalAi.TryAgain();
+    }
+
+    // ---- New versions ----
+
+    static async Task<string> Problem(Func<Task> work) { try { await work(); return null; } catch (UpdateException e) { return e.Message; } }
+
+    static async Task Updating()
+    {
+        string home = Path.Combine(Path.GetTempPath(), "MagTrad update " + Guid.NewGuid().ToString("N")), app = Path.Combine(home, "app"), pack = Path.Combine(home, "pack", "MagTrad");
+        string own = typeof(Updater).Assembly.Location; var version = Updater.Current; // this file has that version
+        var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); port.Start(); string at = "http://localhost:" + ((System.Net.IPEndPoint)port.LocalEndpoint).Port; port.Stop();
+        string json = ""; byte[] zip = null; int code = 200;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(app, "fonts")); Directory.CreateDirectory(Path.Combine(app, "model")); Directory.CreateDirectory(Path.Combine(pack, "fonts")); Directory.CreateDirectory(Path.Combine(pack, "model"));
+            File.WriteAllText(Path.Combine(app, "MagTrad.exe"), "old"); File.WriteAllText(Path.Combine(app, "README.txt"), "old"); File.WriteAllText(Path.Combine(app, "mine.txt"), "mine"); File.WriteAllText(Path.Combine(app, "model", "a.txt"), "model"); File.WriteAllText(Path.Combine(app, "fonts", "same.ttf"), "same");
+            File.Copy(own, Path.Combine(pack, "MagTrad.exe")); File.WriteAllText(Path.Combine(pack, "README.txt"), "new"); File.WriteAllText(Path.Combine(pack, "fonts", "new.ttf"), "new"); File.WriteAllText(Path.Combine(pack, "fonts", "same.ttf"), "same"); File.WriteAllText(Path.Combine(pack, "model", "a.txt"), "other");
+            string file = Path.Combine(home, "a.zip"); System.IO.Compression.ZipFile.CreateFromDirectory(pack, file, System.IO.Compression.CompressionLevel.Fastest, true); zip = File.ReadAllBytes(file);
+            string hash; using (var sha = System.Security.Cryptography.SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(zip)).Replace("-", "").ToLowerInvariant();
+            Func<string, string, string, string> release = (tag, url, digest) => "{\"tag_name\":\"" + tag + "\",\"assets\":[{\"name\":\"other.zip\"},{\"name\":\"MagTrad-" + tag.TrimStart((char)118) + ".zip\",\"size\":" + zip.Length + ",\"digest\":" + digest + ",\"browser_download_url\":\"" + url + "\"}]}";
+            string good = "\"sha256:" + hash + "\"", link = at + "/files/a.zip", v = "v" + version;
+            using (var server = new System.Net.HttpListener())
+            {
+                server.Prefixes.Add(at + "/"); server.Start();
+                var serving = Task.Run(() =>
+                {
+                    try
+                    {
+                        while (true)
+                        {
+                            var c = server.GetContext(); bool named = c.Request.UserAgent == "MagTrad";
+                            var data = c.Request.Url.AbsolutePath.StartsWith("/files/") ? zip : System.Text.Encoding.UTF8.GetBytes(json);
+                            c.Response.StatusCode = named ? code : 400; c.Response.OutputStream.Write(data, 0, data.Length); c.Response.Close();
+                        }
+                    }
+                    catch (Exception e) when (e is System.Net.HttpListenerException || e is ObjectDisposedException || e is InvalidOperationException) { }
+                });
+                var updater = new Updater(at + "/api", at + "/files/", app, Path.Combine(home, "work")); var none = CancellationToken.None; var older = new Version(0, 9, 0);
+                json = release(v, link, good);
+                var found = await updater.FindAsync(older, none);
+                Check("a newer version is found", found != null && found.Version == version && found.Sha256 == hash);
+                Check("the same and an older one are not", await updater.FindAsync(version, none) == null && await updater.FindAsync(new Version(99, 0, 0), none) == null);
+                json = release(v, "https://example.com/a.zip", good); Check("not from another place", await updater.FindAsync(older, none) == null);
+                json = release(v, link, "null"); Check("not without a checksum", await updater.FindAsync(older, none) == null);
+                json = release("android-1.3", link, good); Check("not another app", await updater.FindAsync(older, none) == null);
+                json = "<html>"; Check("an odd answer", (await Problem(() => updater.FindAsync(older, none)))?.Contains("could not be read") == true);
+                code = 404; Check("nothing published", (await Problem(() => updater.FindAsync(older, none)))?.Contains("published") == true); code = 200;
+
+                Func<bool> old = () => File.ReadAllText(Path.Combine(app, "MagTrad.exe")) == "old" && File.ReadAllText(Path.Combine(app, "README.txt")) == "old" && !File.Exists(Path.Combine(app, "fonts", "new.ttf")) && Directory.GetFiles(app).Length == 3;
+                found.Sha256 = new string((char)48, 64); Check("a changed download is refused", (await Problem(() => updater.InstallAsync(found, null, none)))?.Contains("damaged") == true && old()); found.Sha256 = hash;
+                found.Version = new Version(99, 0, 0); Check("another program is refused", (await Problem(() => updater.InstallAsync(found, null, none)))?.Contains("is not MagTrad") == true && old()); found.Version = version;
+                using (File.Open(Path.Combine(app, "README.txt"), FileMode.Open, FileAccess.Read, FileShare.Read)) Check("all goes back when a file is locked", await Problem(() => updater.InstallAsync(found, null, none)) != null);
+                Check("as it was", old());
+                double last = 0; Same("installed", await Problem(() => updater.InstallAsync(found, p => last = p, none)), null);
+                Check("new files are there", last == 1 && File.ReadAllBytes(Path.Combine(app, "MagTrad.exe")).SequenceEqual(File.ReadAllBytes(own)) && File.ReadAllText(Path.Combine(app, "README.txt")) == "new" && File.Exists(Path.Combine(app, "fonts", "new.ttf")));
+                Check("other files are left alone", File.ReadAllText(Path.Combine(app, "mine.txt")) == "mine" && File.ReadAllText(Path.Combine(app, "model", "a.txt")) == "model" && !Directory.Exists(Path.Combine(home, "work")));
+                updater.Clean(); Check("the old ones are gone", Directory.GetFiles(app, "*", SearchOption.AllDirectories).All(f => !f.EndsWith("old")));
+                Directory.CreateDirectory(Path.Combine(app, ".git")); File.WriteAllText(Path.Combine(app, "MagTrad.exe"), "old"); File.WriteAllText(Path.Combine(app, "README.txt"), "edited");
+                await updater.InstallAsync(found, null, none); Check("the source code is left to Git", File.ReadAllText(Path.Combine(app, "README.txt")) == "edited" && new FileInfo(Path.Combine(app, "MagTrad.exe")).Length > 1000);
+                server.Stop(); await serving;
+                Check("not reachable", (await Problem(() => updater.FindAsync(older, none)))?.Contains("reached") == true);
+            }
+        }
+        finally { if (Directory.Exists(home)) Directory.Delete(home, true); }
+        Same("other arguments stay", string.Join(" ", Updater.AfterUpdate(new[] { "--updated", "999999", "C:\\a b" })), "C:\\a b");
     }
 
     // ---- Painted sound effects ----

@@ -22,6 +22,10 @@ namespace ImageTranslate
         public string MicrosoftRegion { get; set; }
         public string LibreAddress { get; set; }
         public bool KeepOnTop { get; set; }
+        /// <summary>Ask GitHub once a day whether there is a newer version.</summary>
+        public bool CheckUpdates { get; set; } = true;
+        /// <summary>When that was done last, in ticks of universal time.</summary>
+        public long LastUpdateCheck { get; set; }
         public bool Maximized { get; set; }
         public string LastPath { get; set; }
         public bool WholeFolder { get; set; } = true;

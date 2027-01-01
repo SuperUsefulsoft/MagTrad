@@ -21,6 +21,7 @@ namespace ImageTranslate
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Contains("--check")) { ShowCheck(); return; }
+            args = Updater.AfterUpdate(args);
 
             string path = args.Where(Exists).Select(Path.GetFullPath).FirstOrDefault()
                 // An unquoted path with spaces arrives in pieces.
@@ -36,6 +37,8 @@ namespace ImageTranslate
                 form.Shown += (s, e) =>
                 {
                     Task.Run(() => Listen(form));
+                    Task.Run(() => new Updater().Clean());
+                    form.LookForUpdate();
                     if (path != null) form.OpenPath(path);
                     // Carry on where the last session stopped, which may be a folder that was only passed through.
                     else if (settings.LastPath != null && Exists(settings.LastPath)) form.OpenPath(settings.LastPath, false);
