@@ -12,14 +12,14 @@ MagTrad shows images, mostly comics, with their text translated in place. There 
 | Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.4.0), source in `source/browser` |
 | Android app | 1.2 (versionCode 3) | `android/MagTrad.apk`, source in `android/source` |
 
-**Most important limit:** everything was tested with drawn sample pages, on Linux and on an Android emulator. No test result from a Windows PC, a real phone or real comics has been recorded. See section 7.
+**Most important limit:** nearly everything was tested with drawn sample pages, on Linux and on an Android emulator. On a Windows PC only `--check` has been run, and it passed. No test on a real phone or with real comics has been recorded. See section 7.
 
 How to use the apps is in `README.txt` (Windows and add-on) and `android/README.md`.
 
 ### Open points
-- **Git:** the repository is meant to be https://github.com/SuperUsefulsoft/MagTrad.git. When this was written, nothing had been uploaded and this folder was not a Git repository. Read section 6 first.
+- **Git:** set up on January 1, 2027. This folder is a Git repository, and its `main` branch is at https://github.com/SuperUsefulsoft/MagTrad.git. Section 6 says what is left out.
 - **Android key:** back up `android/source/signing` (section 6).
-- **First real tests:** the checks in section 7.
+- **First real tests:** checks 2 to 4 in section 7.
 - **Google Play:** no upload has been recorded. Steps and form answers are in section 8.
 - **Logo:** it was given as "an idea", so it may still change.
 
@@ -146,14 +146,18 @@ Needs JDK 17 or newer and the Android SDK, platform 36. The project has no Gradl
 - Raise `versionCode` in `app/build.gradle.kts` for every upload.
 - Without the `signing` folder the app is built but not signed.
 
-## 6. Before putting this folder in Git
+## 6. Git, and what is kept out of it
 
 **The Android signing key must never go into Git.** It is in `android/source/signing`: `comic-translator.jks` and `signing.properties`, which holds its password.
 - **Back up the whole folder** somewhere safe and private. Android refuses an update signed with another key, so losing it means that installed apps can't be updated.
-- `android/source/.gitignore` already leaves the folder out when you use Git itself. Dragging files onto the GitHub website ignores that file, so leave the folder out by hand there.
+- `.gitignore` and `android/source/.gitignore` leave the folder out when you use Git itself. Dragging files onto the GitHub website ignores those files, so leave the folder out by hand there.
 - If the key is ever published, deleting it in a later commit is not enough, because it stays in the history.
 
-Suggested upload: `source`, `browser add-on`, `android/source` without `signing`, `android/play`, `licences`, `fonts`, the README files, `Add languages.cmd` and this log. The `.exe`, `.dll` and `.apk` files can be built again, so they fit better as a GitHub release. The `model` folder is 106 MB in five parts, each below GitHub's limit of 100 MB per file.
+In Git: `source`, `browser add-on`, `android/source` without `signing`, `android/play`, `licences`, `fonts`, the README files, `Add languages.cmd` and this log.
+
+Left out by `.gitignore`, besides the key:
+- The `.exe`, `.exe.config`, `.dll`, `.apk` and `.aab` files. They can be built again, so they fit better as a GitHub release.
+- The `model` folder, 106 MB in five parts. A fresh copy from Git does not fill in drawings until this folder is put beside the program. Back it up, or make it again as in section 5.
 
 `MagTrad.aab` (version 1.2, 42 MB) was too large to copy here automatically. Download it separately, or build it again with the key.
 
@@ -162,14 +166,17 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 ## 7. Limits and untested parts
 
 ### Not tested yet
-- **Windows:** text recognition, the folder picker, the folder tree, the fonts and the look on a real PC. Tests used stand-ins under Mono on Linux, with Tesseract in place of Windows text recognition for some of them.
-- **Graphics card:** DirectML has not been tried. The target was an RTX 5080, and only the processor path was tested.
+- **Windows:** text recognition on comic pages, the folder picker, the folder tree, the fonts and the look on a real PC. Tests used stand-ins under Mono on Linux, with Tesseract in place of Windows text recognition for some of them.
+- **Graphics card:** DirectML runs on the RTX 5080 (see check 1 below), but only with an empty test image. How filled-in drawings look from the card has not been checked.
 - **Add-on:** tested in Chromium on Linux with a small test site. Not in Edge, on Windows or on real comic sites.
 - **Android:** only an emulator. Not a real phone, a real comic or a real comic site.
-- **Online services:** only pretend servers. No real key for DeepL, Google, Microsoft or LibreTranslate was tried.
+- **Online services:** only pretend servers, except one sentence with MyMemory in check 1. No real key for DeepL, Google, Microsoft or LibreTranslate was tried.
 
 ### First checks to do
-1. Press Windows+R and run `"C:\Git\Image Translate\MagTrad.exe" --check`. It tests reading, translating and the graphics card separately.
+1. **Passed on January 1, 2027**, on Windows 11 Pro with an RTX 5080: `"C:\Git\MagTrad\MagTrad.exe" --check`. It tests reading, translating and the graphics card separately.
+   - Languages that can be read on that PC: English, French, Japanese, Korean, Simplified and Traditional Chinese.
+   - It read "Hello world 123" correctly, and MyMemory translated a French sentence.
+   - The model that fills in drawings ran on the RTX 5080, in 24 ms for one piece of text.
 2. Open a small folder of real comics on Windows, with both bubbles and text on drawings.
 3. Load the add-on and open a real comic page.
 4. Install `android/MagTrad.apk` on a phone.
