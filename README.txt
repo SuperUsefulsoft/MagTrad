@@ -62,7 +62,7 @@ LETTERING
 - With "Match the style of the original lettering" ticked in Settings, each translation gets a font in
   the style of the original: heavy, slanted, serif, handwritten or marker. Normal speech, and text
   whose style is not clear, gets the comic font. It is a similar style, not the same font.
-- This works for text on a plain background, such as a speech bubble. Translations in other alphabets
+- This works for text on a plain background, such as a speech bubble, and for sound effects. Translations in other alphabets
   only get bold or serif letters, as the matching fonts have Latin letters.
 
 VERTICAL TEXT
@@ -91,6 +91,9 @@ SOUND EFFECTS
   says so, and "Start it" starts it. Until then, pages are translated without their sound effects.
 - It adds a few seconds to each page, and a little more for the first one. LM Studio frees the memory
   again after 10 minutes without use.
+- With "Match the style of the original lettering" ticked in Settings, a translated effect is drawn like
+  the original: its colours, outlines, slope, curve and growing letters, in a similar font. When the
+  original cannot be made out, the effect gets heavy slanted letters.
 - Folders that were translated before only get their sound effects added. Nothing else is sent again.
 - If one is missed, use "Retry area" on it. English sound effects stay as they are when you translate to
   English. Very distorted ones can still be misread.

@@ -80,6 +80,13 @@ namespace ImageTranslate
             }
             // Sound effects are always heavy and leaning, as they are in most comics.
             for (int i = 0; i < blocks.Count; i++) if (blocks[i].Effect) styles[i] = new LetterStyle { Kind = LetterKind.Heavy, Bold = true, Lean = 0.18f };
+            // With the style to be matched, they are measured instead. What was removed is then still known.
+            var looks = new EffectLook[blocks.Count];
+            if (match)
+                Parallel.For(0, blocks.Count, i =>
+                {
+                    if (blocks[i].Effect && !kept(i) && (bubbles[i] != null || filled[i])) looks[i] = EffectLook.Take(pixels, SoundEffects.Box(blocks[i]), blocks[i].IsColumn, blocks[i].Text.Count(char.IsLetter));
+                });
             pixels.Commit(result);
 
             using (var g = Graphics.FromImage(result))
@@ -97,6 +104,17 @@ namespace ImageTranslate
                     bool upright = blocks[i].IsVertical && new[] { "ja", "zh", "ko" }.Any(l => Target.StartsWith(l, StringComparison.OrdinalIgnoreCase));
                     float largest = Math.Max(8, (float)blocks[i].GlyphSize * 0.95f);
                     float smallest = Math.Min(largest, Math.Max(9, Math.Min(result.Width, result.Height) / 70f));
+
+                    if (looks[i] != null && !upright)
+                    {
+                        var look = looks[i]; bool drawing = filled[i];
+                        var shape = look.Shape(text, Target, smallest * 0.8f, new Rectangle(0, 0, result.Width, result.Height));
+                        if (shape != null)
+                        {
+                            letterings.Add(() => { using (shape) look.Draw(g, shape, drawing); });
+                            continue;
+                        }
+                    }
 
                     if (bubbles[i] != null)
                     {

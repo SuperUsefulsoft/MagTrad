@@ -59,6 +59,9 @@ namespace ImageTranslate
             return Color.FromArgb(_data[i + 2], _data[i + 1], _data[i]);
         }
 
+        /// <summary>The colour that the pixel, which must be inside the image, had at first.</summary>
+        public Color Original(int x, int y) => At(x, y);
+
         /// <summary>How far the pixel is from one colour to the other, from 0 to 1.</summary>
         public float Part(int x, int y, Color from, Color to)
         {
@@ -133,7 +136,7 @@ namespace ImageTranslate
         static double Light(Color c) => 0.299 * c.R + 0.587 * c.G + 0.114 * c.B;
         static int Distance(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
 
-        static Color Median(List<Color> colors)
+        public static Color Median(List<Color> colors)
         {
             int middle = colors.Count / 2;
             return Color.FromArgb(colors.Select(c => (int)c.R).OrderBy(v => v).ElementAt(middle),

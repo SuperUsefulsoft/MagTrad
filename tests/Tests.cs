@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 using ImageTranslate;
 
 /// <summary>
-/// Checks of reading sound effects and of LibreTranslate on this computer. Without arguments, nothing outside this program is needed.
+/// Checks of sound effects, their style, and LibreTranslate on this computer. Without arguments, nothing outside this program is needed.
 /// With --libre and the folder of an installed LibreTranslate, it is started and translates.
 /// With the paths of images, each is read, translated and drawn with Windows, LM Studio and the graphics card; the result goes beside it.
 /// </summary>
@@ -68,7 +68,7 @@ static class Tests
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         if (args.Length == 2 && args[0] == "--libre") { LocalLibre.Folder = args[1]; RealLibre().GetAwaiter().GetResult(); Console.WriteLine(_passed + " passed, " + _failed + " failed"); return _failed == 0 ? 0 : 1; }
         if (args.Length > 0) return Pages(args).GetAwaiter().GetResult();
-        Words(); Merging(); Answers(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult();
+        Words(); Merging(); Answers(); Looks(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult();
         Console.WriteLine(_passed + " passed, " + _failed + " failed");
         return _failed == 0 ? 0 : 1;
     }
@@ -221,6 +221,72 @@ static class Tests
         try { await ai.ModelsAsync(CancellationToken.None); } catch (EffectsException) { }
         Check("the next image does not wait", clock.ElapsedMilliseconds < 100);
         LocalAi.TryAgain();
+    }
+
+    // ---- The look of sound effects ----
+
+    /// <summary>Draws a word on a striped background, and measures it.</summary>
+    static EffectLook Drawn(Action<Graphics> draw, Rectangle box, int letters)
+    {
+        using (var page = new Bitmap(700, 400, PixelFormat.Format32bppRgb))
+        {
+            using (var g = Graphics.FromImage(page))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; g.Clear(Color.White);
+                for (int y = 10; y < 400; y += 23) g.DrawLine(Pens.Gray, 0, y, 700, y + 9);
+                draw(g);
+            }
+            return EffectLook.Take(new Pixels(page), box, false, letters);
+        }
+    }
+
+    /// <summary>A row of bars, each with its own top and bottom, with outlines from the outside to the inside.</summary>
+    static void Bars(Graphics g, Func<int, float> top, Func<int, float> bottom, Color high, Color low, params KeyValuePair<Color, float>[] outlines)
+    {
+        using (var path = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            for (int i = 0; i < 6; i++) { float x = 100 + i * 80; path.AddPolygon(new[] { new PointF(x, top(i)), new PointF(x + 45, top(i)), new PointF(x + 45, bottom(i)), new PointF(x, bottom(i)) }); }
+            foreach (var o in outlines) using (var pen = new Pen(o.Key, o.Value * 2) { LineJoin = System.Drawing.Drawing2D.LineJoin.Round }) g.DrawPath(pen, path);
+            using (var fill = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 90, 700, 220), high, low, 90f)) g.FillPath(fill, path);
+        }
+    }
+
+    static bool Alike(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) < 70;
+
+    static void Looks()
+    {
+        Func<Color, float, KeyValuePair<Color, float>> line = (c, w) => new KeyValuePair<Color, float>(c, w);
+        var box = new Rectangle(85, 85, 480, 230);
+
+        var look = Drawn(g => Bars(g, i => 100, i => 300, Color.Crimson, Color.Crimson, line(Color.Black, 7)), box, 6);
+        Check("the colour", look != null && Alike(look.Top, Color.Crimson) && look.Top == look.Bottom);
+        Check("the outline", look != null && look.Outlines.Count == 1 && Alike(look.Outlines[0].Color, Color.Black) && Math.Abs(look.Outlines[0].Width - 7) <= 2);
+        look = Drawn(g => Bars(g, i => 100, i => 300, Color.Crimson, Color.Crimson, line(Color.Black, 7)), new Rectangle(105, 110, 440, 180), 6);
+        Check("a box that is too small", look != null && Alike(look.Top, Color.Crimson) && look.Outlines.Count == 1 && Alike(look.Outlines[0].Color, Color.Black));
+        Check("smooth edges", look != null && !look.Rough);
+
+        look = Drawn(g => Bars(g, i => 100, i => 300, Color.White, Color.White, line(Color.Black, 6)), box, 6);
+        Check("white letters on white paper", look != null && Alike(look.Top, Color.White) && look.Outlines.Count == 1 && Alike(look.Outlines[0].Color, Color.Black));
+
+        look = Drawn(g => Bars(g, i => 100, i => 300, Color.Yellow, Color.OrangeRed, line(Color.RoyalBlue, 14), line(Color.Black, 7)), box, 6);
+        Check("two outlines", look != null && look.Outlines.Count == 2 && Alike(look.Outlines[0].Color, Color.RoyalBlue) && Alike(look.Outlines[1].Color, Color.Black));
+        Check("a change of colour", look != null && look.Top.G > look.Bottom.G + 60);
+
+        look = Drawn(g => Bars(g, i => 220 - i * 24, i => 300, Color.Black, Color.Black), box, 6);
+        Check("letters that grow", look != null && EffectLook.At(look.Lower, 1) - EffectLook.At(look.Upper, 1) > 1.6 * (EffectLook.At(look.Lower, 0) - EffectLook.At(look.Upper, 0)));
+        using (var shape = look.Shape("CRASH", "en", 10, new Rectangle(0, 0, 700, 400)))
+        {
+            var b = shape.GetBounds();
+            Check("the translation takes its place", Rectangle.Inflate(box, 25, 25).Contains(Rectangle.Round(b)) && b.Width > 250);
+        }
+        using (var shape = look.Shape("CRASH", "en", 10, new Rectangle(0, 0, 300, 400))) Check("it stays on the page", shape == null || shape.GetBounds().Right <= 300 || shape.GetBounds().Width > 294);
+
+        look = Drawn(g => Bars(g, i => 100 + i * 20, i => 200 + i * 20, Color.Black, Color.Black), box, 6);
+        Check("a slope", look != null && EffectLook.At(look.Upper, 1) - EffectLook.At(look.Upper, 0) > 70);
+
+        Check("nothing there", Drawn(g => { }, box, 3) == null);
+        Check("too small", Drawn(g => { }, new Rectangle(10, 10, 9, 9), 1) == null);
+        Check("outside the page", Drawn(g => { }, new Rectangle(900, 900, 100, 100), 1) == null);
     }
 
     static async Task<int> Pages(string[] files)

@@ -8,8 +8,8 @@ MagTrad shows images, mostly comics, with their text translated in place. There 
 
 | Part | Version | Where |
 |---|---|---|
-| Windows app | 4.6.0 | `MagTrad.exe`, source in `source` |
-| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.6.0), source in `source/browser` |
+| Windows app | 4.7.0 | `MagTrad.exe`, source in `source` |
+| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.7.0), source in `source/browser` |
 | Android app | 1.2 (versionCode 3) | `android/MagTrad.apk`, source in `android/source` |
 
 **Most important limit:** nearly everything was tested with drawn sample pages, on Linux and on an Android emulator. On a Windows PC, `--check` passed, and sound effects were tested with drawn pages. No test on a real phone or with real comics has been recorded. See section 7.
@@ -51,6 +51,7 @@ How to use the apps is in `README.txt` (Windows and add-on) and `android/README.
 
 - Windows 4.5.0: sound effects drawn in the picture are read and translated by a local AI model in LM Studio.
 - Windows 4.6.0: LibreTranslate can be installed on the PC from the app, and is started when it is needed.
+- Windows 4.7.0: translated sound effects are drawn in the style of the original ones.
 
 ## 3. Decisions
 
@@ -62,6 +63,7 @@ How to use the apps is in `README.txt` (Windows and add-on) and `android/README.
 | Default service | A free one that needs no key: MyMemory on Windows, on the device on Android |
 | Services | Same names and order in both apps: MyMemory, DeepL, Google Translate, Microsoft Translator, LibreTranslate. Android has "On this device" before them |
 | Sound effects | Windows only, off by default. A model in LM Studio on the same PC reads them, and only an address on that PC is accepted. Windows still reads all other text |
+| Style of sound effects | Measured from the picture, not judged by the AI model. Asked about style, Qwen3-VL 8B gave nearly the same answer for every sample. Redrawing effects with an image model was left out: it needs about 10 GB more of downloads and much graphics memory |
 | LibreTranslate on the PC | Windows only, and never the default, because of its quality. Installed without Docker, for one Windows account, in one folder with its own Python. Only this PC can reach it |
 | AI translation services | Left out for now. Google Play has separate rules for AI-generated content |
 | Target languages | Only those that the chosen service supports are offered |
@@ -95,6 +97,7 @@ One difference: in round bubbles, Android first keeps Chinese, Japanese and Kore
 | `Overlay.cs`, `Bubble.cs`, `Lettering.cs`, `Pixels.cs` | Clearing text and drawing the translation |
 | `LetterStyle.cs`, `LetterStyleModel.cs`, `LetterFonts.cs` | Matching the lettering style. The numbers in `LetterStyleModel.cs` come from training on about 6,000 generated samples. The training script is not in this folder |
 | `SoundEffects.cs`, `LocalAi.cs` | Sound effects: joining them with other text, translating them, and talking to LM Studio |
+| `EffectLook.cs` | Measuring how a sound effect was drawn, and drawing the translation that way |
 | `ArtFill.cs`, `GraphicsCard.cs` | Filling in drawings with ONNX Runtime and DirectML |
 | `PageJob.cs`, `Page.cs`, `FolderStore.cs` | Background work and saved results |
 | `BrowserHost.cs`, `BrowserSetup.cs`, `WebImages.cs` | The link with the add-on |
@@ -105,6 +108,7 @@ One difference: in round bubbles, Android first keeps Chinese, Japanese and Kore
 3. `SoundEffects.Merge` replaces short texts that Windows read in the same place. A longer text there is taken for speech, and stays.
 4. Common ones are translated with the list in `SoundEffects.cs`, as the model tends to spell ドドド out as DODODO. The model translates the rest, and the chosen service steps in when it cannot.
 5. Results are saved under a name that includes the model. Without LM Studio a page is saved as one without effects, and they are added later without sending the rest again.
+6. `EffectLook.Take` measures the original when the page is drawn, so nothing about it is saved. It finds the letters by colour, as parts that do not run on past the box, then goes inward from their edge to find up to two outlines, and fits a curve to their top and bottom. `EffectLook.Shape` bends the translation into that. When `Take` or `Shape` gives null, the effect gets heavy slanted letters as before.
 
 An answer that starts with an empty `<think>` block keeps the model from thinking aloud, which takes many times longer. LM Studio loads the model at the first question and unloads it after 10 minutes without use. Another port can be set as `EffectsAddress` in `settings.json`.
 
@@ -193,6 +197,7 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 - **Windows:** text recognition on comic pages, the folder picker, the folder tree, the fonts and the look on a real PC. Tests used stand-ins under Mono on Linux, with Tesseract in place of Windows text recognition for some of them.
 - **Graphics card:** DirectML runs on the RTX 5080 (see check 1 below), but only with an empty test image. How filled-in drawings look from the card has not been checked.
 - **Sound effects:** tested on January 1, 2027 with three drawn pages and an RTX 5080. All 9 effects in Japanese, Chinese, Korean and English were found, and none on a page with only speech. Two strongly warped ones were misread. It took 3 to 4 seconds a page. "Retry area" told effects from speech in 6 of 6 tries, and misread the same two. The code for website images works with them too, but was not tried in a browser. Not tried on real comics.
+- **Style of sound effects:** tested on January 1, 2027 with 14 drawn effects, also as large, strongly compressed JPEG files. Colour and outline were right in all 720 tries with 12 of them and boxes up to a tenth off, and the length in all but those with one thin character, which was measured a little short. Slightly ragged edges are drawn smooth, and a tilted effect of one or two letters is drawn upright. Not tried on real comics, where hand-drawn effects vary much more.
 - **Add-on:** tested in Chromium on Linux with a small test site. Not in Edge, on Windows or on real comic sites.
 - **Android:** only an emulator. Not a real phone, a real comic or a real comic site.
 - **Online services:** only pretend servers, except one sentence with MyMemory in check 1. No real key for DeepL, Google, Microsoft or libretranslate.com was tried.
@@ -220,7 +225,7 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 ### Tests
 `android/source/core` has 10 tests in `CoreTest.kt`.
 
-`tests` has 55 checks of the sound effects and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
+`tests` has 69 checks of the sound effects, their style and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
 
 The other 172 checks that the Windows app had at version 4.3.0 **are not in this folder**, so new ones have to be written.
 
