@@ -8,8 +8,8 @@ MagTrad shows images, mostly comics, with their text translated in place. There 
 
 | Part | Version | Where |
 |---|---|---|
-| Windows app | 4.5.0 | `MagTrad.exe`, source in `source` |
-| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.5.0), source in `source/browser` |
+| Windows app | 4.6.0 | `MagTrad.exe`, source in `source` |
+| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.6.0), source in `source/browser` |
 | Android app | 1.2 (versionCode 3) | `android/MagTrad.apk`, source in `android/source` |
 
 **Most important limit:** nearly everything was tested with drawn sample pages, on Linux and on an Android emulator. On a Windows PC, `--check` passed, and sound effects were tested with drawn pages. No test on a real phone or with real comics has been recorded. See section 7.
@@ -50,6 +50,7 @@ How to use the apps is in `README.txt` (Windows and add-on) and `android/README.
 - Windows 4.4.0 and Android 1.2: long vertical text gets a vertical translation.
 
 - Windows 4.5.0: sound effects drawn in the picture are read and translated by a local AI model in LM Studio.
+- Windows 4.6.0: LibreTranslate can be installed on the PC from the app, and is started when it is needed.
 
 ## 3. Decisions
 
@@ -61,6 +62,7 @@ How to use the apps is in `README.txt` (Windows and add-on) and `android/README.
 | Default service | A free one that needs no key: MyMemory on Windows, on the device on Android |
 | Services | Same names and order in both apps: MyMemory, DeepL, Google Translate, Microsoft Translator, LibreTranslate. Android has "On this device" before them |
 | Sound effects | Windows only, off by default. A model in LM Studio on the same PC reads them, and only an address on that PC is accepted. Windows still reads all other text |
+| LibreTranslate on the PC | Windows only, and never the default, because of its quality. Installed without Docker, for one Windows account, in one folder with its own Python. Only this PC can reach it |
 | AI translation services | Left out for now. Google Play has separate rules for AI-generated content |
 | Target languages | Only those that the chosen service supports are offered |
 | Lettering | The comic font for normal speech and whenever the style is unclear. Style matching is Windows only |
@@ -89,6 +91,7 @@ One difference: in round bubbles, Android first keeps Chinese, Japanese and Kore
 | `SettingsDialog.cs`, `Settings.cs`, `WebsitesDialog.cs` | Settings and add-on set-up |
 | `WindowsOcr.cs`, `AreaReader.cs`, `TextTools.cs`, `CommonWords.cs` | Reading text, retry area, telling languages apart |
 | `Translators.cs`, `Languages.cs` | Services, languages and their codes |
+| `LocalLibre.cs`, folder `libretranslate` | LibreTranslate on this PC: installing, adding languages, starting and stopping |
 | `Overlay.cs`, `Bubble.cs`, `Lettering.cs`, `Pixels.cs` | Clearing text and drawing the translation |
 | `LetterStyle.cs`, `LetterStyleModel.cs`, `LetterFonts.cs` | Matching the lettering style. The numbers in `LetterStyleModel.cs` come from training on about 6,000 generated samples. The training script is not in this folder |
 | `SoundEffects.cs`, `LocalAi.cs` | Sound effects: joining them with other text, translating them, and talking to LM Studio |
@@ -104,6 +107,14 @@ One difference: in round bubbles, Android first keeps Chinese, Japanese and Kore
 5. Results are saved under a name that includes the model. Without LM Studio a page is saved as one without effects, and they are added later without sending the rest again.
 
 An answer that starts with an empty `<think>` block keeps the model from thinking aloud, which takes many times longer. LM Studio loads the model at the first question and unloads it after 10 minutes without use. Another port can be set as `EffectsAddress` in `settings.json`.
+
+### LibreTranslate on this PC
+1. `MainForm.OfferLibre` offers what is missing. `LocalLibre.InstallAsync` runs `libretranslate/install.ps1`, which downloads uv (its checksum is in the script), Python 3.12, LibreTranslate 1.11.0 and the language files into `%LocalAppData%\MagTradLibreTranslate`.
+2. `models.py` gets the pairs to and from English and writes them to `languages.txt`, last of all. The app goes by that list.
+3. `serve.py` runs the server at `127.0.0.1:5017`. It ends when `languages.txt` changes, or after 15 minutes without use.
+4. `serve.py` changes two things in LibreTranslate: translated text is not written to the log, and the punctuation of a translation stays as the model gave it.
+
+To move to a newer LibreTranslate, change `$libre` and `$newest` in `install.ps1`. Existing installations are only updated when `install.ps1` runs again, such as when a language is added. LibreTranslate is under AGPL-3.0. It is downloaded by the person, and not part of MagTrad's files.
 
 ### Add-on
 `page.js` finds and replaces images on the page. `background.js` passes them to `BrowserHost.exe`, which reads, translates and redraws them with the Windows app's own code and settings.
@@ -135,7 +146,7 @@ Needs a .NET SDK. Checked on January 1, 2027, with SDK 8.0 on Linux: both projec
 - from `build/app`: `MagTrad.exe`, its `.config`, the `.dll` files and `fonts`
 - from `build/host`: `BrowserHost.exe` and its `.config`
 
-These are not made by the build and have to stay beside the program: `model`, `browser add-on`, `licences`, `Add languages.cmd` and `README.txt`. A build on Linux also leaves out `DirectML.dll`. It comes from the NuGet package Microsoft.AI.DirectML, `bin/x64-win`.
+These are not made by the build and have to stay beside the program: `model`, `browser add-on`, `licences`, `libretranslate`, `Add languages.cmd` and `README.txt`. A build on Linux also leaves out `DirectML.dll`. It comes from the NuGet package Microsoft.AI.DirectML, `bin/x64-win`.
 
 Raise the version in both `.csproj` files. The add-on has its own in `manifest.json`. After changing the add-on, click the reload arrow on its card on the browser's extensions page.
 
@@ -184,7 +195,8 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 - **Sound effects:** tested on January 1, 2027 with three drawn pages and an RTX 5080. All 9 effects in Japanese, Chinese, Korean and English were found, and none on a page with only speech. Two strongly warped ones were misread. It took 3 to 4 seconds a page. "Retry area" told effects from speech in 6 of 6 tries, and misread the same two. The code for website images works with them too, but was not tried in a browser. Not tried on real comics.
 - **Add-on:** tested in Chromium on Linux with a small test site. Not in Edge, on Windows or on real comic sites.
 - **Android:** only an emulator. Not a real phone, a real comic or a real comic site.
-- **Online services:** only pretend servers, except one sentence with MyMemory in check 1. No real key for DeepL, Google, Microsoft or LibreTranslate was tried.
+- **Online services:** only pretend servers, except one sentence with MyMemory in check 1. No real key for DeepL, Google, Microsoft or libretranslate.com was tried.
+- **LibreTranslate on this PC:** tested on January 1, 2027, in test folders: a cancelled and a complete installation (38 seconds including the first page), adding Korean, starting, stopping and translating to English. Not tried: a target language other than English, the add-on in a browser, and a PC with a slow connection. Chinese was good in 5 of 5 sentences. Japanese and Korean were often wrong: 行くぞ！ became "Contact Us" and 빨리 도망쳐! became "Getting Started!". It could not be compared with MyMemory, whose limit for that day was used up.
 
 ### First checks to do
 1. **Passed on January 1, 2027**, on Windows 11 Pro with an RTX 5080: `"C:\Git\MagTrad\MagTrad.exe" --check`. It tests reading, translating and the graphics card separately.
@@ -208,7 +220,7 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 ### Tests
 `android/source/core` has 10 tests in `CoreTest.kt`.
 
-`tests` has 40 checks of the sound effects on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there.
+`tests` has 55 checks of the sound effects and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
 
 The other 172 checks that the Windows app had at version 4.3.0 **are not in this folder**, so new ones have to be written.
 

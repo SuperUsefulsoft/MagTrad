@@ -100,6 +100,7 @@ namespace ImageTranslate
             Wire();
             UpdateMode();
             SetStatus("");
+            OfferLibre(null);
             WarnAboutLanguages();
         }
 
@@ -289,6 +290,30 @@ namespace ImageTranslate
             });
         }
 
+        /// <summary>Offers to install LibreTranslate on this PC, or languages that it lacks.</summary>
+        /// <param name="found">Languages that turned out to be missing, or null to look at what is chosen in Settings.</param>
+        bool OfferLibre(List<string> found)
+        {
+            if (!LocalLibre.Chosen(_settings)) return false;
+            if (LocalLibre.Installing) { ShowBanner("LibreTranslate is being installed in the other window.", null, null); return true; }
+            string to = TargetLanguage.For(_settings.Target).CodeFor("LibreTranslate") ?? "en", chosen = _settings.OcrLanguage;
+            var from = chosen != null ? new[] { TargetLanguage.Find(chosen)?.CodeFor("LibreTranslate") } : LocalLibre.Installed ? new string[0] : LocalLibre.Usual;
+            var missing = LocalLibre.Missing(from.Concat((found ?? new List<string>()).Where(l => l != to)), to);
+            if (missing.Count == 0 && LocalLibre.Installed) return false;
+            string what = LocalLibre.Installed ? "LibreTranslate on this PC does not have " + LocalLibre.Names(missing) + " yet." : "LibreTranslate is not on this PC yet.";
+            ShowBanner(what + " This downloads about " + LocalLibre.Size(missing.Count) + " MB.", "Install", () => InstallLibre(missing, to));
+            return true;
+        }
+
+        async void InstallLibre(List<string> missing, string to)
+        {
+            ShowBanner("Installing in the other window. The translation starts when it has finished.", null, null);
+            bool good = await LocalLibre.InstallAsync(missing, to);
+            if (IsDisposed) return;
+            if (good) SettingsChanged();
+            else ShowBanner("LibreTranslate was not installed completely.", "Try again", () => InstallLibre(missing, to));
+        }
+
         void OpenSettings()
         {
             using (var dialog = new SettingsDialog(_settings, _languages) { TopMost = TopMost })
@@ -304,6 +329,7 @@ namespace ImageTranslate
             ApplySettings();
             UpdateMode();
             _banner.Visible = false;
+            OfferLibre(null);
             WarnAboutLanguages();
             if (_viewArea.Visible) ShowPage();
             WorkThroughFolder();
@@ -378,6 +404,7 @@ namespace ImageTranslate
             };
             FormClosed += (s, e) =>
             {
+                LocalLibre.Stop();
                 Application.RemoveMessageFilter(this);
                 _idle.Stop();
                 ShowCursor();
@@ -768,6 +795,7 @@ namespace ImageTranslate
                 if (page.Plain == null) page.Error = Path.GetFileName(page.Path) + " could not be shown.\n" + e.Message;
                 Present(page);
                 SetStatus(page, e.Message);
+                if ((e as TranslationException)?.Missing != null) OfferLibre(((TranslationException)e).Missing);
                 page.Failed = true;
                 ShowStatus();
                 if (_full) _canvas.Toast(e.Message);
@@ -837,6 +865,7 @@ namespace ImageTranslate
                 if (service.LimitReached || failuresInARow >= 3)
                 {
                     SetProgress(counts + ", stopped", part);
+                    if (service.Missing != null && OfferLibre(service.Missing)) return;
                     ShowBanner(service.Message + " What is done is saved. Open the folder again to continue.", "Settings", OpenSettings);
                     return;
                 }

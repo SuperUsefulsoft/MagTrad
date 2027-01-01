@@ -27,7 +27,7 @@ namespace ImageTranslate
             new Service("DeepL", "DeepL", "Often the most natural translation. Needs your own API key from deepl.com."),
             new Service("Google", "Google Translate", "Needs your own API key from Google Cloud, with the Cloud Translation API and billing switched on. The first 500,000 characters a month are free, and more costs money."),
             new Service("Microsoft", "Microsoft Translator", "Needs your own key for a Translator resource in Microsoft Azure. The free plan (F0) has 2 million characters a month. Leave the region empty if the resource is global."),
-            new Service("LibreTranslate", "LibreTranslate", "Open source. Use libretranslate.com with a paid key, or run it on your own computer for free, without limits and without sending text anywhere."),
+            new Service("LibreTranslate", "LibreTranslate", "Open source. MagTrad can install it on this PC: free, without limits and without sending text anywhere. Or use libretranslate.com with a paid key."),
         };
         public static Service For(string id) => All.FirstOrDefault(s => s.Id == id) ?? All[0];
     }
@@ -37,7 +37,9 @@ namespace ImageTranslate
     {
         /// <summary>True when the service will take nothing more for now, whatever the text.</summary>
         public readonly bool LimitReached;
-        public TranslationException(string message, bool limitReached = false) : base(message) { LimitReached = limitReached; }
+        /// <summary>What LibreTranslate on this computer still needs, in its own language codes, or null.</summary>
+        public readonly List<string> Missing;
+        public TranslationException(string message, bool limitReached = false, List<string> missing = null) : base(message) { LimitReached = limitReached; Missing = missing; }
     }
 
     public interface ITranslator
@@ -300,7 +302,8 @@ namespace ImageTranslate
     {
         public const string Website = "https://libretranslate.com";
         readonly string _key, _url;
-        public LibreTranslator(string address, string key) { _key = (key ?? "").Trim(); _url = Complete(address) + "/translate"; }
+        readonly bool _here;
+        public LibreTranslator(string address, string key) { _here = address == LocalLibre.Address; _key = _here ? "" : (key ?? "").Trim(); _url = Complete(address) + "/translate"; }
         protected override string Id => "LibreTranslate";
         protected override int MostTexts => 20;
         protected override int MostCharacters => 1800; // libretranslate.com takes 2,000 at a time
@@ -320,6 +323,7 @@ namespace ImageTranslate
         protected override async Task<List<string>> SendAsync(IList<string> texts, string source, string target, CancellationToken cancel)
         {
             if (_url.StartsWith(Website)) NeedKey(_key);
+            if (_here) await LocalLibre.ReadyAsync(source, target, cancel).ConfigureAwait(false);
             var body = new Dictionary<string, object> { ["q"] = texts, ["source"] = source ?? "auto", ["target"] = target, ["format"] = "text" };
             if (_key.Length > 0) body["api_key"] = _key;
             var reply = await Web.SendAsync(Post(_url, body), Name, cancel).ConfigureAwait(false);

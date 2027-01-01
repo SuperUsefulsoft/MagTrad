@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>BrowserHost</AssemblyName>
     <RootNamespace>ImageTranslate</RootNamespace>
-    <Version>4.5.0</Version>
+    <Version>4.6.0</Version>
     <Product>MagTrad</Product>
     <AssemblyTitle>MagTrad for browsers</AssemblyTitle>
     <ApplicationIcon>../app.ico</ApplicationIcon>
@@ -17,7 +17,7 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
     <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.19041.2" />
-    <Compile Include="../AreaReader.cs;../ArtFill.cs;../BrowserHost.cs;../BrowserSetup.cs;../Bubble.cs;../CommonWords.cs;../FolderStore.cs;../GraphicsCard.cs;../Languages.cs;../LetterFonts.cs;../LetterStyle.cs;../LetterStyleModel.cs;../Lettering.cs;../LocalAi.cs;../Overlay.cs;../Pixels.cs;../Settings.cs;../SoundEffects.cs;../TextTools.cs;../Theme.cs;../Translators.cs;../WebImages.cs;../WindowsOcr.cs" />
+    <Compile Include="../AreaReader.cs;../ArtFill.cs;../BrowserHost.cs;../BrowserSetup.cs;../Bubble.cs;../CommonWords.cs;../FolderStore.cs;../GraphicsCard.cs;../Languages.cs;../LetterFonts.cs;../LetterStyle.cs;../LetterStyleModel.cs;../Lettering.cs;../LocalAi.cs;../LocalLibre.cs;../Overlay.cs;../Pixels.cs;../Settings.cs;../SoundEffects.cs;../TextTools.cs;../Theme.cs;../Translators.cs;../WebImages.cs;../WindowsOcr.cs" />
     <None Include="../ComicNeue-Bold.ttf" Link="ComicNeue-Bold.ttf" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fonts/**" LinkBase="fonts" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="System.Windows.Forms" />

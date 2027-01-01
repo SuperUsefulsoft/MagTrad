@@ -126,17 +126,28 @@ Choose one in Settings. Keys are stored encrypted for your Windows account.
   that, Google charges you.
 - Microsoft Translator needs the key of a Translator resource from portal.azure.com. The free plan
   (F0) has 2 million characters a month. Fill in the region too, unless the resource is global.
-- LibreTranslate is open source. Use libretranslate.com with a paid key, or run it on your own
-  computer and fill in http://localhost:5000 as the address. Then it is free, has no limit, and no
-  text leaves your computer. See github.com/LibreTranslate/LibreTranslate.
+- LibreTranslate is open source, and can run on this PC: see below. Or use libretranslate.com with a
+  paid key, or fill in the address of another server.
 When a limit is reached, the folder stops there and keeps what is done. Open the folder again later
 to continue, or choose another service.
+
+LIBRETRANSLATE ON THIS PC
+- It is free, has no limit, and no text leaves your computer. Its language files are small, so expect
+  good results for Chinese, but many mistakes in Japanese and Korean, above all in short sentences.
+- In Settings, choose LibreTranslate, and "This PC" behind "Runs on". Click Save, and then Install in the
+  yellow bar. It downloads about 550 MB and uses about 900 MB on the disk. It needs no
+  administrator, no account and no Python.
+- It gets the languages you need. When another one is needed, a yellow bar offers to add it.
+- MagTrad starts it when there is something to translate. It uses about 400 MB of memory, and ends when
+  you close MagTrad, or after 15 minutes without use when the browser add-on started it.
+- To remove it, close MagTrad and delete the folder %LocalAppData%\MagTradLibreTranslate.
+- The folder "libretranslate" beside MagTrad.exe has the installer. Keep it there.
 
 PRIVACY
 On websites, the add-on does nothing until you turn it on for a page or website. It then works the same way: images are
 read on your computer, and only their text is sent. That text is kept for 60 days in %LocalAppData%\ImageTranslate,
 so that a page seen again is not sent again.
-Images stay on your computer. The text found in them is sent to the translation service you chose. With
+Images stay on your computer. The text found in them is sent to the translation service you chose, unless that is LibreTranslate on this PC. With
 "Translate the whole folder in the background" ticked, that means the text of every image in the folder you open.
 
 LIMITS

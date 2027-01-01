@@ -9,9 +9,9 @@ namespace ImageTranslate
     public sealed class SettingsDialog : Form
     {
         readonly TableLayoutPanel _rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(Theme.S(20), Theme.S(14), Theme.S(20), 0) };
-        readonly ComboBox _from = Combo(), _to = Combo(), _service = Combo(), _sideBySide = Combo(), _effectsModel = Combo();
+        readonly ComboBox _from = Combo(), _to = Combo(), _service = Combo(), _sideBySide = Combo(), _effectsModel = Combo(), _where = Combo();
         readonly TextBox _key = Input(), _region = Input(), _address = Input();
-        readonly Label _keyName = Caption(), _regionName = Caption(), _addressName = Caption();
+        readonly Label _keyName = Caption(), _regionName = Caption(), _addressName = Caption(), _whereName = Caption();
         readonly Label _about = new Label { ForeColor = Theme.Dim, AutoSize = true, MaximumSize = new Size(Theme.S(425), 0), MinimumSize = new Size(0, Theme.S(52)), Margin = new Padding(3, Theme.S(4), 3, Theme.S(10)) };
         /// <summary>What was typed for each service, so that looking at another one loses nothing.</summary>
         readonly Dictionary<string, string> _keys = new Dictionary<string, string>();
@@ -31,7 +31,7 @@ namespace ImageTranslate
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(Theme.S(470), Theme.S(645));
+            ClientSize = new Size(Theme.S(470), Theme.S(683));
             Theme.DarkTitle(this);
 
             _from.Items.Add(new OcrLanguage { Tag = null, Name = "Automatic" });
@@ -46,7 +46,12 @@ namespace ImageTranslate
             _service.SelectedItem = Services.For(settings.Service);
             foreach (var service in Services.All) _keys[service.Id] = settings.GetKey(service.Id);
             _region.Text = settings.MicrosoftRegion ?? "";
-            _address.Text = settings.LibreAddress ?? LibreTranslator.Website;
+            _where.Items.AddRange(new object[] { "This PC", "libretranslate.com", "Another server" });
+            string server = settings.LibreAddress ?? "";
+            bool website = server.Length == 0 || LibreTranslator.Complete(server) == LibreTranslator.Website;
+            // The website does nothing without a key, so this PC is the better suggestion then.
+            _where.SelectedIndex = server == LocalLibre.Address || website && _keys["LibreTranslate"].Length == 0 ? Here : website ? Website : Elsewhere;
+            _address.Text = _where.SelectedIndex == Elsewhere ? server : "localhost:5000";
             _whole.Checked = settings.WholeFolder; _capitals.Checked = settings.Capitals; _match.Checked = settings.MatchStyle; _fill.Checked = settings.FillArt && GraphicsCard.Installed; _fill.Enabled = GraphicsCard.Installed; _top.Checked = settings.KeepOnTop;
 
             _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.S(140)));
@@ -57,10 +62,11 @@ namespace ImageTranslate
             Row("Language in images", _from);
             Row("Translate to", _to);
             Row("Translation service", _service);
+            Row(_whereName, _where);
             Row(_addressName, _address);
             Row(_keyName, _key);
             Row(_regionName, _region);
-            _addressName.Text = "Server address"; _regionName.Text = "Region";
+            _whereName.Text = "Runs on"; _addressName.Text = "Server address"; _regionName.Text = "Region";
             Wide(_about);
             Wide(_whole);
             Wide(_match);
@@ -87,6 +93,7 @@ namespace ImageTranslate
                 finally { LocalAi.TryAgain(); }
             };
             _service.SelectedIndexChanged += (x, e) => ShowService(((TargetLanguage)_to.SelectedItem).Code);
+            _where.SelectedIndexChanged += (x, e) => ShowService(((TargetLanguage)_to.SelectedItem).Code);
             ShowService(settings.Target);
 
             var ok = new FlatButton(Glyph.None, "Save") { Primary = true };
@@ -99,7 +106,7 @@ namespace ImageTranslate
                 settings.Service = _shown;
                 _keys[_shown] = _key.Text;
                 foreach (var key in _keys) if (key.Value.Trim() != settings.GetKey(key.Key)) settings.SetKey(key.Key, key.Value);
-                settings.MicrosoftRegion = _region.Text.Trim(); settings.LibreAddress = _address.Text.Trim();
+                settings.MicrosoftRegion = _region.Text.Trim(); settings.LibreAddress = _where.SelectedIndex == Here ? LocalLibre.Address : _where.SelectedIndex == Website ? LibreTranslator.Website : _address.Text.Trim();
                 settings.WholeFolder = _whole.Checked; settings.Capitals = _capitals.Checked; settings.MatchStyle = _match.Checked; if (_fill.Enabled) settings.FillArt = _fill.Checked; settings.KeepOnTop = _top.Checked;
                 settings.Effects = _effects.Checked; settings.EffectsModel = _effectsModel.SelectedIndex <= 0 ? null : (string)_effectsModel.SelectedItem;
                 DialogResult = DialogResult.OK;
@@ -113,6 +120,8 @@ namespace ImageTranslate
         }
 
         readonly FlatButton _save;
+        /// <summary>The places where LibreTranslate can run, in the order of the list.</summary>
+        const int Here = 0, Website = 1, Elsewhere = 2;
 
         /// <summary>Shows what the chosen service needs, and the languages it has.</summary>
         void ShowService(string target)
@@ -126,20 +135,24 @@ namespace ImageTranslate
             _key.UseSystemPasswordChar = !mail;
             _key.Text = _keys[_shown];
             _region.Visible = _regionName.Visible = _shown == "Microsoft";
-            _address.Visible = _addressName.Visible = libre;
+            _where.Visible = _whereName.Visible = libre;
+            _address.Visible = _addressName.Visible = libre && _where.SelectedIndex == Elsewhere;
+            bool here = libre && _where.SelectedIndex == Here;
+            _key.Visible = _keyName.Visible = !here;
             _to.Items.Clear();
             _to.Items.AddRange(TargetLanguage.OfService(_shown).ToArray());
             _to.SelectedItem = TargetLanguage.For(target);
             bool missing = _to.SelectedItem == null;
             if (missing) _to.SelectedItem = TargetLanguage.For("en");
-            _about.Text = (missing ? service.Name + " does not have " + TargetLanguage.For(target).Name + ", so English is chosen. " : "") + service.About;
+            _about.Text = (missing ? service.Name + " does not have " + TargetLanguage.For(target).Name + ", so English is chosen. " : "") + (!here ? service.About
+                : "Free, without limits, and no text leaves this PC. Good for Chinese, but often wrong for Japanese and Korean." + (LocalLibre.Installed ? "" : " After Save, MagTrad offers to install it."));
             _rows.ResumeLayout(); ResumeLayout(true);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys key)
         {
             if (key == Keys.Escape) { DialogResult = DialogResult.Cancel; return true; }
-            if (key == Keys.Enter && !new[] { _from, _to, _service, _sideBySide, _effectsModel }.Any(c => c.DroppedDown)) { _save.PerformClick(); return true; }
+            if (key == Keys.Enter && !new[] { _from, _to, _service, _sideBySide, _effectsModel, _where }.Any(c => c.DroppedDown)) { _save.PerformClick(); return true; }
             return base.ProcessCmdKey(ref msg, key);
         }
 

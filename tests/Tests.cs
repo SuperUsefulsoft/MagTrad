@@ -12,7 +12,8 @@ using System.Threading.Tasks;
 using ImageTranslate;
 
 /// <summary>
-/// Checks of reading sound effects. Without arguments, nothing outside this program is needed.
+/// Checks of reading sound effects and of LibreTranslate on this computer. Without arguments, nothing outside this program is needed.
+/// With --libre and the folder of an installed LibreTranslate, it is started and translates.
 /// With the paths of images, each is read, translated and drawn with Windows, LM Studio and the graphics card; the result goes beside it.
 /// </summary>
 static class Tests
@@ -65,10 +66,69 @@ static class Tests
     static int Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
+        if (args.Length == 2 && args[0] == "--libre") { LocalLibre.Folder = args[1]; RealLibre().GetAwaiter().GetResult(); Console.WriteLine(_passed + " passed, " + _failed + " failed"); return _failed == 0 ? 0 : 1; }
         if (args.Length > 0) return Pages(args).GetAwaiter().GetResult();
-        Words(); Merging(); Answers(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult();
+        Words(); Merging(); Answers(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult();
         Console.WriteLine(_passed + " passed, " + _failed + " failed");
         return _failed == 0 ? 0 : 1;
+    }
+
+    static async Task<TranslationException> Refused(Func<Task> work)
+    {
+        try { await work(); return null; } catch (TranslationException e) { return e; }
+    }
+
+    static async Task Libre()
+    {
+        string before = LocalLibre.Folder, folder = Path.Combine(Path.GetTempPath(), "MagTrad test " + Guid.NewGuid());
+        var english = TargetLanguage.For("en");
+        try
+        {
+            LocalLibre.Folder = folder;
+            Same("nothing installed", string.Join(",", LocalLibre.Missing(LocalLibre.Usual, "en")), "ja,zh,zt,ko");
+            Check("not installed", !LocalLibre.Installed);
+            var e = await Refused(() => new LibreTranslator(LocalLibre.Address, "").TranslateAsync(new[] { "こんにちは" }, "ja", english, CancellationToken.None));
+            Check("says that it is not installed, and stops", e != null && e.LimitReached && e.Message.Contains("not installed") && e.Missing.Single() == "ja");
+
+            Directory.CreateDirectory(Path.Combine(folder, "env", "Scripts"));
+            File.WriteAllText(Path.Combine(folder, "languages.txt"), "ja en\nzh en");
+            Same("languages without the program", LocalLibre.Missing(new[] { "ja" }, "en").Count, 1);
+            File.WriteAllText(Path.Combine(folder, "env", "Scripts", "pythonw.exe"), "not a program");
+            Check("installed", LocalLibre.Installed);
+            Same("nothing missing", LocalLibre.Missing(new[] { "ja", "zh", "en", null }, "en").Count, 0);
+            Same("one missing", string.Join(",", LocalLibre.Missing(LocalLibre.Usual, "en")), "zt,ko");
+            Same("the other way needs its own files", string.Join(",", LocalLibre.Missing(new[] { "ja" }, "fr")), "fr");
+            Same("to the same language", string.Join(",", LocalLibre.Missing(new[] { "ja" }, "ja")), "ja");
+            Same("names", LocalLibre.Names(new[] { "zt", "ko" }), "Chinese (Traditional), Korean");
+            e = await Refused(() => new LibreTranslator(LocalLibre.Address, "").TranslateAsync(new[] { "안녕하세요" }, "ko", english, CancellationToken.None));
+            Check("says which language it lacks", e != null && e.Message.Contains("Korean") && e.Missing.Single() == "ko");
+            e = await Refused(() => new LibreTranslator(LocalLibre.Address, "").TranslateAsync(new[] { "こんにちは" }, "ja", english, CancellationToken.None));
+            Check("a program that does not start", e != null && e.LimitReached && e.Missing == null && e.Message.Contains("could not be started"));
+        }
+        finally { LocalLibre.Folder = before; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        Check("chosen", LocalLibre.Chosen(new Settings { Service = "LibreTranslate", LibreAddress = LocalLibre.Address }));
+        Check("another server", !LocalLibre.Chosen(new Settings { Service = "LibreTranslate", LibreAddress = "localhost:5000" }));
+        Check("another service", !LocalLibre.Chosen(new Settings { Service = "DeepL", LibreAddress = LocalLibre.Address }));
+    }
+
+    static async Task RealLibre()
+    {
+        var english = TargetLanguage.For("en");
+        Func<string[], string, Task<List<string>>> translate = (texts, tag) => new LibreTranslator(LocalLibre.Address, "").TranslateAsync(texts, tag, english, CancellationToken.None);
+        var time = Stopwatch.StartNew();
+        // Two at once, as two images would be: only one server may be started.
+        var both = await Task.WhenAll(translate(new[] { "何だと？！", "早く逃げろ！" }, "ja"), translate(new[] { "快跑！敌人来了！", "我绝对不会放弃。" }, "zh-Hans"));
+        Console.WriteLine("  started and translated in " + time.ElapsedMilliseconds + " ms");
+        foreach (var text in both.SelectMany(t => t)) Console.WriteLine("  " + text);
+        Check("punctuation stays", both[0][0].EndsWith("?") && both[1][1].EndsWith("."));
+        Check("the right order", both[1][0].Contains("enemy") && both[1][1].Contains("give up"));
+        time.Restart();
+        var many = await translate(Enumerable.Range(0, 60).Select(n => "你到底是谁？" + n).ToArray(), "zh-Hans");
+        Console.WriteLine("  60 texts in " + time.ElapsedMilliseconds + " ms");
+        Same("all texts", many.Count, 60);
+        string log; using (var file = new StreamReader(new FileStream(Path.Combine(LocalLibre.Folder, "log.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) log = file.ReadToEnd();
+        Check("no text in the log", !log.Contains("敌人") && !log.Contains("enemy"));
+        // It is left running, to see that it does not keep this program's output open. It ends when the list of languages changes.
     }
 
     static void Words()
