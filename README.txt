@@ -76,6 +76,7 @@ TEXT OUTSIDE BUBBLES
   that runs on your graphics card. The translation goes in its place, with an outline. Nothing is sent
   anywhere for this.
 - What is filled in is a guess. It can be a little blurred, or have something that was not there.
+  For sound effects, only the letters are taken off, and the drawing next to them stays as it was.
 - It can be switched off in Settings. Such text then gets a plain patch behind it.
 - Without a suitable graphics card the processor does it, which takes a second or more for each piece
   of text. A bar at the top of the window says so, and why.

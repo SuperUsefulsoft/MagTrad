@@ -68,7 +68,7 @@ static class Tests
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         if (args.Length == 2 && args[0] == "--libre") { LocalLibre.Folder = args[1]; RealLibre().GetAwaiter().GetResult(); Console.WriteLine(_passed + " passed, " + _failed + " failed"); return _failed == 0 ? 0 : 1; }
         if (args.Length > 0) return Pages(args).GetAwaiter().GetResult();
-        Words(); Merging(); Answers(); Looks(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult(); Second().GetAwaiter().GetResult(); Also().GetAwaiter().GetResult(); Reworded().GetAwaiter().GetResult(); PaintedParts(); Updating().GetAwaiter().GetResult();
+        Words(); Merging(); Answers(); Looks(); Clearing(); Translating().GetAwaiter().GetResult(); Saving().GetAwaiter().GetResult(); Offline().GetAwaiter().GetResult(); Libre().GetAwaiter().GetResult(); Second().GetAwaiter().GetResult(); Also().GetAwaiter().GetResult(); Reworded().GetAwaiter().GetResult(); PaintedParts(); Updating().GetAwaiter().GetResult();
         Console.WriteLine(_passed + " passed, " + _failed + " failed");
         return _failed == 0 ? 0 : 1;
     }
@@ -591,6 +591,29 @@ static class Tests
 
         look = Drawn(g => Bars(g, i => 100, i => 300, Color.Yellow, Color.OrangeRed, line(Color.RoyalBlue, 14), line(Color.Black, 7)), box, 6);
         Check("two outlines", look != null && look.Outlines.Count == 2 && Alike(look.Outlines[0].Color, Color.RoyalBlue) && Alike(look.Outlines[1].Color, Color.Black));
+        Check("smooth inside two outlines", look != null && !look.Rough);
+        Func<int, KeyValuePair<Color, float>[], EffectLook> torn = (notch, outlines) => Drawn(g =>
+        {
+            using (var path = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    var points = new List<PointF>(); float x = 100 + i * 80;
+                    for (int y = 100; y <= 300; y += 8) points.Add(new PointF(x + (y / 8 % 2) * notch, y));
+                    for (int y = 300; y >= 100; y -= 8) points.Add(new PointF(x + 50 - (y / 8 % 2) * notch, y));
+                    path.AddPolygon(points.ToArray());
+                }
+                foreach (var o in outlines) using (var pen = new Pen(o.Key, o.Value * 2) { LineJoin = System.Drawing.Drawing2D.LineJoin.Round }) g.DrawPath(pen, path);
+                g.FillPath(Brushes.Crimson, path);
+            }
+        }, box, 6);
+        foreach (var outlines in new[] { new KeyValuePair<Color, float>[0], new[] { line(Color.Black, 6) }, new[] { line(Color.Black, 12), line(Color.White, 6) } })
+        {
+            var rough = torn(12, outlines); var even = torn(0, outlines);
+            Check("jagged letters with " + outlines.Length + " outlines: " + rough?.Torn, rough != null && rough.Rough);
+            Check("even letters with " + outlines.Length + " outlines: " + even?.Torn, even != null && !even.Rough);
+        }
+        look = Drawn(g => Bars(g, i => 100, i => 300, Color.Yellow, Color.OrangeRed, line(Color.RoyalBlue, 14), line(Color.Black, 7)), box, 6);
         Check("a change of colour", look != null && look.Top.G > look.Bottom.G + 60);
 
         look = Drawn(g => Bars(g, i => 220 - i * 24, i => 300, Color.Black, Color.Black), box, 6);
@@ -608,6 +631,57 @@ static class Tests
         Check("nothing there", Drawn(g => { }, box, 3) == null);
         Check("too small", Drawn(g => { }, new Rectangle(10, 10, 9, 9), 1) == null);
         Check("outside the page", Drawn(g => { }, new Rectangle(900, 900, 100, 100), 1) == null);
+    }
+
+    /// <summary>Takes an effect off a page, with a box as a model gives it, and sees what is left and what was spared.</summary>
+    static void Clearing()
+    {
+        foreach (bool outlined in new[] { false, true })
+            foreach (var box in new[] { new Rectangle(85, 85, 480, 230), new Rectangle(115, 130, 420, 130), new Rectangle(90, 20, 470, 200) })
+                using (var page = new Bitmap(760, 560, PixelFormat.Format32bppRgb))
+                {
+                    var face = new Rectangle(560, 200, 130, 130); // next to the letters, and partly in the box
+                    using (var g = Graphics.FromImage(page))
+                    {
+                        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; g.Clear(Color.White);
+                        for (int y = 10; y < 560; y += 23) g.DrawLine(Pens.Gray, 0, y, 760, y + 9);
+                        using (var pen = new Pen(Color.Black, 5)) { g.DrawRectangle(pen, 12, 12, 736, 536); g.FillEllipse(Brushes.Bisque, face); g.DrawEllipse(pen, face); }
+                        if (outlined) Bars(g, i => 100, i => 300, Color.White, Color.White, new KeyValuePair<Color, float>(Color.Black, 6)); else Bars(g, i => 100, i => 300, Color.Crimson, Color.Crimson);
+                    }
+                    string name = (outlined ? "outlined" : "plain") + " letters, box " + box + ": ";
+                    var pixels = new Pixels(page); var found = EffectLook.Find(pixels, box, false);
+                    Check(name + "found", found != null);
+                    if (found == null) continue;
+                    bool all = true; for (int i = 0; i < 6; i++) for (int x = 100 + i * 80; x < 145 + i * 80; x++) for (int y = 100; y < 300; y++) all &= found.Has(x, y);
+                    Check(name + "all of the letters", all);
+                    bool touched = false; for (int x = 575; x < 700; x++) for (int y = 190; y < 340; y++) touched |= found.Has(x, y);
+                    Check(name + "not what is next to them", !touched && !found.Has(300, 12) && !found.Has(12, 300));
+                    Check(name + "little around them", !found.Has(300, 60) && !found.Has(300, 340));
+
+                    using (var stream = new MemoryStream())
+                    {
+                        page.Save(stream, ImageFormat.Png);
+                        using (var result = Overlay.Render(stream.ToArray(), new[] { SoundEffects.Block("BAM", box) }, new[] { "I" }, false, "en", true))
+                        {
+                            bool same = true; for (int x = 575; x < 700; x++) for (int y = 190; y < 340; y++) same &= result.GetPixel(x, y).ToArgb() == page.GetPixel(x, y).ToArgb();
+                            Check(name + "the drawing stays as it was", same);
+                            int left = 0; for (int y = 100; y < 300; y++) for (int i = 0; i < 6; i += 5) if (!outlined && Alike(result.GetPixel(105 + i * 80, y), Color.Crimson)) left++;
+                            Check(name + "nothing of the letters is left", left == 0);
+                        }
+                    }
+                }
+        using (var empty = new Bitmap(300, 200, PixelFormat.Format32bppRgb))
+        {
+            Check("no letters to find", EffectLook.Find(new Pixels(empty), new Rectangle(50, 50, 200, 100), false) == null);
+            Check("no letters past the page", EffectLook.Find(new Pixels(empty), new Rectangle(900, 900, 50, 50), false) == null);
+        }
+        // Without a model, colours from around fill the gap evenly.
+        var picture = new float[3 * 512 * 512]; var where = new bool[512 * 512];
+        for (int i = 0; i < picture.Length; i++) picture[i] = i % 512 / 511f;
+        for (int y = 200; y < 260; y++) for (int x = 200; x < 260; x++) { where[y * 512 + x] = true; picture[y * 512 + x] = 1; }
+        var filled = new SoftFill().Fill(picture, where);
+        Check("a soft filling", Math.Abs(filled[230 * 512 + 230] - 0.45f) < 0.06f && filled[10] == picture[10] && Enumerable.Range(0, where.Length).All(i => where[i] || filled[i] == picture[i]));
+        Check("nothing known", new SoftFill().Fill(new float[3 * 512 * 512], Enumerable.Repeat(true, 512 * 512).ToArray()).All(v => v == 0));
     }
 
     static async Task<int> Pages(string[] files)

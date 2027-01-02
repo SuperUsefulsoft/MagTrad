@@ -8,8 +8,8 @@ MagTrad shows images, mostly comics, with their text translated in place. There 
 
 | Part | Version | Where |
 |---|---|---|
-| Windows app | 4.12.0 | `MagTrad.exe`, source in `source` |
-| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.12.0), source in `source/browser` |
+| Windows app | 4.12.1 | `MagTrad.exe`, source in `source` |
+| Add-on for Chrome and Edge | 1.2.0 | `browser add-on`, with `BrowserHost.exe` (4.12.1), source in `source/browser` |
 | Android app | 1.2 (versionCode 3) | `android/MagTrad.apk`, source in `android/source` |
 
 **Most important limit:** nearly everything was tested with drawn sample pages, on Linux and on an Android emulator. On a Windows PC, `--check` passed, and sound effects were tested with drawn pages. No test on a real phone or with real comics has been recorded. See section 7.
@@ -57,6 +57,7 @@ How to use the apps is in `README.txt` (Windows and add-on) and `android/README.
 - Windows 4.10.0: the local AI can improve the wording of translations, looking at the picture.
 - Windows 4.11.0: sound effects can be painted by Ideogram 4.6, through the ComfyUI on the PC.
 - Windows 4.12.0: MagTrad looks for new versions on GitHub and can update itself.
+- Windows 4.12.1: only the letters of a sound effect are removed, and all of them, also outside the box of the model. Smooth letters no longer come out torn.
 
 ## 3. Decisions
 
@@ -121,7 +122,8 @@ One difference: in round bubbles, Android first keeps Chinese, Japanese and Kore
 3. `SoundEffects.Merge` replaces short texts that Windows read in the same place. A longer text there is taken for speech, and stays.
 4. Common ones are translated with the list in `SoundEffects.cs`, as the model tends to spell ドドド out as DODODO. The model translates the rest, and the chosen service steps in when it cannot.
 5. Results are saved under a name that includes the model. Without LM Studio a page is saved as one without effects, and they are added later without sending the rest again.
-6. `EffectLook.Take` measures the original when the page is drawn, so nothing about it is saved. It finds the letters by colour, as parts that do not run on past the box, then goes inward from their edge to find up to two outlines, and fits a curve to their top and bottom. `EffectLook.Shape` bends the translation into that. When `Take` or `Shape` gives null, the effect gets heavy slanted letters as before.
+6. `EffectLook.Find` looks for the letters in and around the box, since the boxes of the model can be too small or half a letter off. `Overlay` then clears only those pixels, with `ArtFill` and the model for drawings, or with `SoftFill` when that is off. When it gives null, the whole box is cleared.
+7. `EffectLook.Take` measures the original when the page is drawn, so nothing about it is saved. It finds the letters by colour, as parts that do not run on past the box, then goes inward from their edge to find up to two outlines, and fits a curve to their top and bottom. `EffectLook.Shape` bends the translation into that. When `Take` or `Shape` gives null, the effect gets heavy slanted letters as before.
 
 ### Painted sound effects
 1. `MainForm.PaintEffects` starts when nothing is left to read or translate, and takes the pages on screen first.
@@ -262,7 +264,7 @@ Old files that are no longer used: `android/ComicTranslator.apk` and `android/Co
 ### Tests
 `android/source/core` has 10 tests in `CoreTest.kt`.
 
-`tests` has 155 checks of updating, the sound effects, their style, painted ones, the second service, the second language, the wording and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
+`tests` has 202 checks of clearing, updating, the sound effects, their style, painted ones, the second service, the second language, the wording and LibreTranslate on Windows. Run `dotnet build tests/Tests.csproj -c Release -o build/tests` and then `build/tests/Tests.exe`. With the paths of images, it reads, translates and draws them for real, with LM Studio and the graphics card, and puts the result beside each. For filling in drawings, copy `model` and `DirectML.dll` beside it first. Speech gets a stand-in text there. With `--libre` and the folder of an installed LibreTranslate, it starts that and translates with it.
 
 The other 172 checks that the Windows app had at version 4.3.0 **are not in this folder**, so new ones have to be written.
 

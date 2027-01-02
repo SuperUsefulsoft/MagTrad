@@ -48,29 +48,31 @@ namespace ImageTranslate
             var pixels = new Pixels(result);
             // Numbers and text that is already in the target language stay as they are.
             Func<int, bool> kept = i => painted.ContainsKey(i) || translations[i].Trim().Length == 0 || translations[i].Trim() == blocks[i].Text || boxes[i].Width < 2 || boxes[i].Height < 2;
-            var bubbles = new Bubble[blocks.Count];
+            var bubbles = new Bubble[blocks.Count]; var effects = new EffectLook.Letters[blocks.Count];
             var styles = new LetterStyle[blocks.Count]; var inks = new Color[blocks.Count];
             Parallel.For(0, blocks.Count, i =>
             {
                 if (kept(i)) return;
+                if (blocks[i].Effect) effects[i] = EffectLook.Find(pixels, SoundEffects.Box(blocks[i]), blocks[i].IsColumn);
                 bubbles[i] = Bubble.Find(pixels, blocks, boxes, i);
                 // A light outline around letters, or the letters themselves, can pass for a plain background. The model does better there.
-                if (fill != null && bubbles[i] != null && (!bubbles[i].Closed || blocks[i].Effect) && !bubbles[i].IsPlainAround(blocks[i])) bubbles[i] = null;
+                if ((fill != null || effects[i] != null) && bubbles[i] != null && (!bubbles[i].Closed || blocks[i].Effect) && !bubbles[i].IsPlainAround(blocks[i])) bubbles[i] = null;
                 // On a drawing, lines of the drawing would be measured as well.
                 if (match && bubbles[i] != null) styles[i] = StyleIn(pixels, blocks[i], bubbles[i], pixels.Ink(boxes[i], bubbles[i].Back));
             });
             // Only the letters are painted over, so a bubble keeps its outline and shape.
             foreach (var bubble in bubbles) bubble?.Clear(pixels);
+            for (int i = 0; i < blocks.Count; i++) if (bubbles[i] != null) effects[i]?.Paint(pixels, bubbles[i].Back);
             var filled = new bool[blocks.Count];
-            if (fill != null)
+            if (fill != null || effects.Any(e => e != null))
             {
-                var areas = blocks.Select((b, i) => kept(i) || bubbles[i] != null ? new Rectangle[0] : b.Lines.Select(l => Around(l, (float)b.GlyphSize * 0.2f)).ToArray()).ToArray();
+                var areas = blocks.Select((b, i) => kept(i) || bubbles[i] != null || fill == null && effects[i] == null ? new Rectangle[0] : effects[i] != null ? new[] { effects[i].Bounds } : b.Lines.Select(l => Around(l, (float)b.GlyphSize * 0.2f)).ToArray()).ToArray();
                 try
                 {
                     for (int i = 0; i < blocks.Count; i++)
                     {
                         if (areas[i].Length == 0) continue;
-                        ArtFill.Remove(pixels, areas[i], areas.Skip(i + 1).SelectMany(a => a).ToArray(), fill);
+                        ArtFill.Remove(pixels, areas[i], areas.Skip(i + 1).SelectMany(a => a).ToArray(), fill ?? new SoftFill(), effects[i] == null ? null : (Func<int, int, bool>)effects[i].Has);
                         filled[i] = true;
                         inks[i] = pixels.Removed(areas[i]);
                         if (match) styles[i] = StyleOf(blocks[i], (x, y) => x < 0 || y < 0 || x >= pixels.Width || y >= pixels.Height ? 0 : pixels.Part(x, y, pixels.Painted(x, y), inks[i]));
@@ -86,7 +88,11 @@ namespace ImageTranslate
             if (match)
                 Parallel.For(0, blocks.Count, i =>
                 {
-                    if (blocks[i].Effect && !kept(i) && (bubbles[i] != null || filled[i])) looks[i] = EffectLook.Take(pixels, SoundEffects.Box(blocks[i]), blocks[i].IsColumn, blocks[i].Text.Count(char.IsLetter));
+                    if (blocks[i].Effect && !kept(i) && (bubbles[i] != null || filled[i])) 
+                    {
+                        int letters = blocks[i].Text.Count(char.IsLetter);
+                        looks[i] = effects[i] != null ? EffectLook.Take(effects[i], blocks[i].IsColumn, letters) : EffectLook.Take(pixels, SoundEffects.Box(blocks[i]), blocks[i].IsColumn, letters);
+                    }
                 });
             pixels.Commit(result);
 
